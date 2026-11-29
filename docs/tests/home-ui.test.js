@@ -47,7 +47,6 @@ function setup() {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'date-utils.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'), context);
     vm.runInContext(`
-        renderTransactionsTab = () => { transactionsRendered++; };
         renderHighlightsTab = () => { highlightsRendered++; };
         renderInvestments = () => {};
         openInvestments = () => {};
@@ -61,18 +60,18 @@ function setup() {
 
 test('switches Home subtabs and preserves the selected subtab after visiting Investments', () => {
     const { context, elements } = setup();
-    vm.runInContext("switchTab('home'); switchHomeSubtab('transactions')", context);
+    vm.runInContext("renderMonthlyView = () => { transactionsRendered++; }; switchTab('home'); switchHomeSubtab('monthly')", context);
     assert.equal(elements.get('tabHome').style.display, 'flex');
-    assert.equal(elements.get('tabTransactions').style.display, 'flex');
+    assert.equal(elements.get('tabMonthly').style.display, 'flex');
     assert.equal(elements.get('tabDashboard').style.display, 'none');
-    assert.equal(elements.get('homeTransactionsTab').attributes['aria-selected'], 'true');
+    assert.equal(elements.get('homeMonthlyTab').attributes['aria-selected'], 'true');
     vm.runInContext("switchTab('investments'); switchTab('home')", context);
-    assert.equal(elements.get('tabTransactions').style.display, 'flex');
+    assert.equal(elements.get('tabMonthly').style.display, 'flex');
     assert.equal(elements.get('tabInvestments').style.display, 'none');
     assert.equal(vm.runInContext('transactionsRendered', context), 2);
     vm.runInContext("switchHomeSubtab('highlights')", context);
     assert.equal(elements.get('tabHighlights').style.display, 'flex');
-    assert.equal(elements.get('homeTransactionsTab').attributes['aria-selected'], 'false');
+    assert.equal(elements.get('homeMonthlyTab').attributes['aria-selected'], 'false');
     assert.equal(vm.runInContext('highlightsRendered', context), 1);
 });
 
@@ -176,20 +175,21 @@ test('opens Mortgage as a main tab and preserves Investment and Home selections'
     const { context, elements } = setup();
     vm.runInContext(`
         let houseOpens = 0;
+        renderMonthlyView = () => {};
         openHouse = () => { houseOpens++; };
-        switchHomeSubtab('transactions');
+        switchHomeSubtab('monthly');
         switchTab('mortgage');
     `, context);
-    assert.equal(elements.get('investmentHouse').style.display, 'grid');
+    assert.equal(elements.get('investmentHouse').style.display, 'flex');
     assert.equal(elements.get('tabHome').style.display, 'none');
     assert.equal(elements.get('tabInvestments').style.display, 'none');
     assert.equal(vm.runInContext('houseOpens', context), 1);
     vm.runInContext("switchTab('investments'); switchTab('home')", context);
     assert.equal(elements.get('investmentHouse').style.display, 'none');
-    assert.equal(elements.get('tabTransactions').style.display, 'flex');
+    assert.equal(elements.get('tabMonthly').style.display, 'flex');
 });
 
-test('Monthly view limits rows to the current calendar year and selected scope', () => {
+test('Transactions editor includes every year in the selected account scope', () => {
     const { context } = setup();
     vm.runInContext(`
         rawData = [
@@ -199,22 +199,23 @@ test('Monthly view limits rows to the current calendar year and selected scope',
             {Year: 2025, Month: 12, Account: 'anna'},
             {Year: 2026, Month: 12, Account: 'anna'},
             {Year: 2026, Month: 11, Account: 'joint'},
-            {Year: 2026, Month: 11, Account: 'carlos'}
+            {Year: 2026, Month: 11, Account: 'carlos'},
+            {Year: 2024, Month: 11, Account: 'personal'}
         ];
         monthlyViewScope = 'anna';
     `, context);
 
     assert.equal(
         vm.runInContext(
-            'getMonthlyViewScopeRows(new Date(2026, 10, 22)).length',
+            'getMonthlyViewScopeRows().length',
             context
         ),
-        4
+        5
     );
     vm.runInContext("monthlyViewScope = 'carlos'", context);
     assert.equal(
         vm.runInContext(
-            'getMonthlyViewScopeRows(new Date(2026, 10, 22)).length',
+            'getMonthlyViewScopeRows().length',
             context
         ),
         1
@@ -222,11 +223,13 @@ test('Monthly view limits rows to the current calendar year and selected scope',
     vm.runInContext("monthlyViewScope = 'joint'", context);
     assert.equal(
         vm.runInContext(
-            'getMonthlyViewScopeRows(new Date(2026, 10, 22)).length',
+            'getMonthlyViewScopeRows().length',
             context
         ),
         1
     );
+    vm.runInContext("monthlyViewScope = 'all'", context);
+    assert.equal(vm.runInContext('getMonthlyViewScopeRows().length', context), 8);
 });
 
 test('category and subcategory heatmap selections update annual KPIs and open a trend popup', () => {
@@ -312,7 +315,7 @@ test('Monthly review KPI excludes analytics-disabled rows while the full table k
     context.renderDrawerTable = () => {};
     vm.runInContext(`
         rawData = [
-            {Expense: '⚠️ Review', Type: 'Food', Year: 2026, Month: 11, Account: 'anna'},
+            {Expense: '⚠️ Review', Type: 'Food', Year: 2025, Month: 11, Account: 'anna'},
             {Expense: 'Food', Type: '⚠️ Review', Year: 2026, Month: 11, Account: 'joint'},
             {Expense: 'Food', Type: 'Groceries', Year: 2026, Month: 11, Account: 'anna'},
             {Expense: '⚠️ Review', Type: '⚠️ Review', Year: 2026, Month: 11, Account: 'anna', excluded: true}
@@ -333,6 +336,184 @@ test('Monthly review KPI excludes analytics-disabled rows while the full table k
     assert.equal(vm.runInContext('monthlyViewData.length', context), 3);
     assert.equal(vm.runInContext('monthlyViewData.some(row => row.excluded)', context), true);
     assert.equal(vm.runInContext("document.getElementById('monthlyReviewCount').textContent", context), '1');
+    vm.runInContext('toggleMonthlyReviewFilter()', context);
+    assert.equal(vm.runInContext('monthlyViewData.length', context), 1);
+    vm.runInContext('toggleMonthlyReviewFilter()', context);
+    assert.equal(vm.runInContext('monthlyViewData.length', context), 3);
+});
+
+test('Transactions editor renders requested columns and row actions without changing the drawer', () => {
+    const { context, elements } = setup();
+    vm.runInContext(`
+        document.createElement = () => ({
+            children: [], dataset: {}, classList: { add() {}, toggle() {} },
+            setAttribute(name, value) { this[name] = value; },
+            addEventListener(name, callback) { this[name] = callback; },
+            appendChild(child) { this.children.push(child); },
+            insertBefore(child, before) { this.children.splice(this.children.indexOf(before), 0, child); }
+        });
+        for (const id of ['monthlyTableBody', 'drawerTableBody']) {
+            const body = document.getElementById(id);
+            body.children = [];
+            body.appendChild = child => body.children.push(child);
+        }
+        const row = {id: 'one', Date: '2025-01-01', DateSortKey: 20250101,
+            Amount: -10, Expense: 'Food', Type: 'Food', Comments: 'Lunch',
+            Account: 'anna', kind: 'expense'};
+        monthlyViewData = [row];
+        drawerData = [row];
+        renderDrawerTable('monthly');
+        renderDrawerTable();
+    `, context);
+    const monthlyCells = elements.get('monthlyTableBody').children[0].children;
+    assert.deepEqual(Array.from(monthlyCells, cell => cell.dataset.label),
+        ['Date', 'Amount', 'Description', 'Sub-category', 'Category', 'Analytics', 'Actions']);
+    assert.deepEqual(Array.from(monthlyCells[6].children, button => button['aria-label']),
+        ['Duplicate transaction', 'Delete transaction']);
+    assert.deepEqual(Array.from(elements.get('drawerTableBody').children[0].children, cell => cell.dataset.label),
+        ['Date', 'Amount', 'Sub-category', 'Category', 'Description', 'Account', 'Analytics']);
+    const amount = monthlyCells[1].children[0];
+    assert.match(amount.className, /amount-expense/);
+    vm.runInContext(`
+        applyGlobalFilters = () => {};
+        renderDashboard = () => {};
+        renderMonthlyView = () => {};
+        showToast = message => { lastMessage = message; };
+        let lastMessage = '';
+    `, context);
+    amount.value = '42.5';
+    amount.change();
+    assert.equal(vm.runInContext('monthlyViewData[0].Amount', context), 42.5);
+    assert.match(amount.className, /amount-saving/);
+    assert.equal(vm.runInContext('monthlyViewDirtyRows.size', context), 1);
+    amount.value = '';
+    amount.change();
+    assert.equal(vm.runInContext('monthlyViewData[0].Amount', context), 42.5);
+    assert.match(vm.runInContext('lastMessage', context), /valid amount/);
+    elements.get('monthlySearch').value = 'anna';
+    vm.runInContext("monthlyViewPage = 3; renderDrawerTable('monthly')", context);
+    assert.equal(vm.runInContext('monthlyViewFiltered.length', context), 1);
+    assert.equal(vm.runInContext('monthlyViewPage', context), 1);
+    elements.get('monthlySearch').value = '42.5';
+    vm.runInContext("renderDrawerTable('monthly')", context);
+    assert.equal(vm.runInContext('monthlyViewFiltered.length', context), 1);
+    vm.runInContext("monthlyViewData[0].excluded = true; renderDrawerTable('monthly')", context);
+    assert.equal(vm.runInContext('monthlyViewFiltered.length', context), 1);
+    assert.match(elements.get('monthlyPagination').innerHTML, /Showing 1–1 of 1/);
+});
+
+test('Transactions page size adapts to viewport without losing the current position', () => {
+    const { context, elements } = setup();
+    let callback;
+    context.window = {
+        innerHeight: 800, scrollY: 0,
+        requestAnimationFrame: fn => { callback = fn; return 1; }
+    };
+    context.getComputedStyle = () => ({ paddingBottom: '16px' });
+    const body = context.document.getElementById('monthlyTableBody');
+    let rowCount = 12;
+    body.contains = () => false;
+    body.querySelectorAll = () => Array.from({ length: rowCount }, () => ({
+        getBoundingClientRect: () => ({ height: 40 })
+    }));
+    context.document.getElementById('tabHome').getBoundingClientRect = () => ({ bottom: rowCount === 12 ? 900 : 780 });
+    vm.runInContext(`
+        activeTab = 'monthly';
+        monthlyViewFiltered = Array.from({length: 50}, (_, i) => i);
+        monthlyViewPage = 2;
+        renderDrawerTable = () => {};
+        scheduleMonthlyPageSize();
+    `, context);
+    callback();
+    assert.equal(vm.runInContext('monthlyRowsPerPage', context), 9);
+    assert.equal(vm.runInContext('monthlyViewPage', context), 2);
+    rowCount = 9;
+    context.window.innerHeight = 1000;
+    vm.runInContext('scheduleMonthlyPageSize()', context);
+    callback();
+    assert.equal(vm.runInContext('monthlyRowsPerPage', context), 12);
+    assert.equal(vm.runInContext('monthlyViewPage', context), 1);
+});
+
+test('duplicate and delete persist immediately and preserve other pending edits', async () => {
+    const { context } = setup();
+    context.confirm = () => true;
+    context.savedRows = [];
+    context.deletedIds = [];
+    vm.runInContext(`
+        applyGlobalFilters = () => {};
+        renderDashboard = () => {};
+        renderDrawerTable = () => {};
+        renderMonthlyView = () => {};
+        showToast = () => {};
+        apiSaveRow = async row => { savedRows.push(row); return {id: 'copy'}; };
+        apiDeleteRow = async id => { deletedIds.push(id); };
+        supabaseDataToRow = data => ({id: data.id});
+        rawData = [{id: 'one', Account: 'anna', sourceSystem: 'bank', sourceEntryReference: 'ref'},
+            {id: 'two'}];
+        monthlyViewDirtyRows.add(rawData[0]);
+        monthlyViewDirtyRows.add(rawData[1]);
+        drawerDirtyRows.add(rawData[0]);
+        activeTab = 'monthly';
+    `, context);
+    await vm.runInContext('duplicateTransaction(rawData[0])', context);
+    assert.equal(context.savedRows[0].id, '');
+    assert.equal(context.savedRows[0].sourceEntryReference, '');
+    assert.equal(vm.runInContext('rawData[1].id', context), 'copy');
+    await vm.runInContext('deleteTransaction(rawData[0])', context);
+    assert.deepEqual(context.deletedIds, ['one']);
+    assert.equal(vm.runInContext('monthlyViewDirtyRows.size', context), 1);
+    assert.equal(vm.runInContext('drawerDirtyRows.size', context), 0);
+    assert.equal(vm.runInContext('rawData.length', context), 2);
+});
+
+test('adding from the Transactions editor defaults to its account and refreshes the view', async () => {
+    const { context, elements } = setup();
+    vm.runInContext(`
+        activeTab = 'monthly';
+        let monthlyRenders = 0;
+        renderMonthlyView = () => { monthlyRenders++; };
+        applyGlobalFilters = () => {};
+        populateYearFilter = () => {};
+        populateCategoryFilter = () => {};
+        renderDashboard = () => {};
+        renderDrawerTable = () => {};
+        showToast = () => {};
+        apiSaveRow = async row => row;
+        supabaseDataToRow = row => row;
+        openTxModal(null, 'carlos');
+    `, context);
+    assert.match(elements.get('txAccount').innerHTML, /value="carlos" selected/);
+    elements.get('txAccount').value = 'carlos';
+    for (const [id, value] of Object.entries({
+        txExpense: 'Food', txType: 'Food', txDate: '2025-01-01',
+        txAmount: '-10', txComments: 'Lunch', txExcluded: 'false'
+    })) elements.get(id).value = value;
+    await vm.runInContext('submitTxForm({preventDefault() {}})', context);
+    assert.equal(vm.runInContext('rawData[0].Account', context), 'carlos');
+    assert.equal(vm.runInContext('monthlyRenders', context), 1);
+});
+
+test('bulk save waits for an in-flight deletion', async () => {
+    const { context } = setup();
+    let finishDelete;
+    context.confirm = () => true;
+    context.finishDelete = () => new Promise(resolve => { finishDelete = resolve; });
+    vm.runInContext(`
+        rawData = [{id: 'one'}];
+        monthlyViewDirtyRows.add(rawData[0]);
+        apiDeleteRow = () => finishDelete();
+        apiSaveRow = () => { throw new Error('must not save a deleting row'); };
+        applyGlobalFilters = () => {};
+        renderDrawerTable = () => {};
+        showToast = () => {};
+    `, context);
+    const deletion = vm.runInContext('deleteTransaction(rawData[0])', context);
+    await vm.runInContext("saveDrawerChanges('monthly')", context);
+    assert.equal(vm.runInContext('monthlyViewDirtyRows.size', context), 1);
+    finishDelete();
+    await deletion;
+    assert.equal(vm.runInContext('monthlyViewDirtyRows.size', context), 0);
 });
 
 test('Monthly view bulk-saves all dirty rows with one action', async () => {

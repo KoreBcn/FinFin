@@ -44,13 +44,14 @@ let drawerSort     = { key: 'Date', dir: 'asc' };
 let monthlyViewData = [];
 let monthlyViewFiltered = [];
 let monthlyViewPage = 1;
+let monthlyRowsPerPage = 12;
+let monthlyPageSizeFrame = null;
 let monthlyViewDirtyRows = new Set();
 let monthlyViewSaving = false;
 let monthlyViewSort = { key: 'Date', dir: 'desc' };
-let monthlyViewScope = 'anna';
+let monthlyViewScope = 'all';
 let monthlyViewReviewOnly = false;
-let txSort         = { key: 'DateSortKey', dir: 'desc' };
-let txPage         = 1;
+let transactionDeletesInProgress = new Set();
 const ROWS_PER_PAGE = 12;   // shared by every paginated table
 
 let activeTab = 'dashboard';
@@ -130,7 +131,7 @@ function switchTab(tab) {
     document.querySelector(`.tab-btn[onclick="switchTab('${tab}')"]`).classList.add('active');
     document.getElementById('tabHome').style.display = tab === 'home' ? 'flex' : 'none';
     document.getElementById('tabInvestments').style.display = tab === 'investments' ? 'flex' : 'none';
-    document.getElementById('investmentHouse').style.display = tab === 'mortgage' ? 'grid' : 'none';
+    document.getElementById('investmentHouse').style.display = tab === 'mortgage' ? 'flex' : 'none';
     if (tab === 'home') switchHomeSubtab(homeSubtab);
     if (tab === 'investments') {
         activeTab = tab;
@@ -146,15 +147,17 @@ function switchTab(tab) {
 function switchHomeSubtab(tab) {
     homeSubtab = tab;
     activeTab = tab;
-    for (const [name, suffix] of [['monthly', 'Monthly'], ['dashboard', 'Dashboard'], ['highlights', 'Highlights'], ['transactions', 'Transactions'], ['categories', 'Categories']]) {
+    for (const [name, suffix] of [['monthly', 'Monthly'], ['dashboard', 'Dashboard'], ['highlights', 'Highlights'], ['categories', 'Categories']]) {
         const selected = name === tab;
         const button = document.getElementById(`home${suffix}Tab`);
         button.classList.toggle('active', selected);
         button.setAttribute('aria-selected', String(selected));
         document.getElementById(`tab${suffix}`).style.display = selected ? 'flex' : 'none';
     }
-    if (tab === 'monthly') renderMonthlyView();
-    if (tab === 'transactions') renderTransactionsTab();
+    if (tab === 'monthly') {
+        if (typeof window !== 'undefined' && window.scrollY) window.scrollTo(0, 0);
+        renderMonthlyView();
+    }
     if (tab === 'highlights') renderHighlightsTab();
     if (tab === 'categories') loadCategoryRules();
 }
@@ -398,7 +401,7 @@ async function initializeSupabaseAuth() {
 // =====================================================
 let _txEditId = null;   // null = adding, string = editing
 
-function openTxModal(row) {
+function openTxModal(row, defaultAccount = '') {
     _txEditId = row ? row.id : null;
     document.getElementById('txModalTitle').textContent   = row ? 'Edit Transaction' : 'Add Transaction';
     document.getElementById('txSubmitBtn').textContent    = row ? 'Save Changes' : 'Add Transaction';
@@ -407,7 +410,7 @@ function openTxModal(row) {
     document.getElementById('txDate').value               = row ? row.Date          : '';
     document.getElementById('txAmount').value             = row ? row.Amount        : '';
     const accountSelect = document.getElementById('txAccount');
-    accountSelect.innerHTML = accountOptionsHtml(row ? row.Account : '');
+    accountSelect.innerHTML = accountOptionsHtml(row ? row.Account : defaultAccount);
     document.getElementById('txComments').value           = row ? row.Comments      : '';
     document.getElementById('txExcluded').value           = row ? (row.excluded ? 'true' : 'false') : 'false';
     document.getElementById('txModal').classList.add('open');
@@ -460,14 +463,14 @@ async function submitTxForm(e) {
             if (idx !== -1) rawData[idx] = newRow;
         } else {
             rawData.push(newRow);
-            txPage = 1;
+            monthlyViewPage = 1;
         }
         closeTxModal();
         applyGlobalFilters();
         populateYearFilter();
         populateCategoryFilter();
         renderDashboard();
-        if (activeTab === 'transactions') renderTransactionsTab();
+        if (activeTab === 'monthly') renderMonthlyView();
         if (activeTab === 'highlights') renderHighlightsTab();
         renderDrawerTable();
         showToast(_txEditId ? '✅ Transaction saved' : '✅ Transaction added', 'success');
@@ -490,9 +493,10 @@ function bootstrapApp(email) {
     document.getElementById('emptyState').style.display      = 'none';
     const scopes = String(email || '').trim().toLowerCase() === 'anna.k.mikkelsen@gmail.com'
         ? ['anna', 'joint', 'carlos'] : ['joint', 'carlos'];
-    const reviewScope = scopes.find(scope => getMonthlyViewScopeRows(new Date(), scope).some(isMonthlyReviewRow));
+    const reviewScope = scopes.find(scope => getMonthlyViewScopeRows(scope)
+        .some(row => Number(row.Year) === currentYear && isMonthlyReviewRow(row)));
     monthlyViewReviewOnly = false;
-    setMonthlyScope(reviewScope || scopes[0], false);
+    setMonthlyScope(reviewScope || 'all', false);
     homeSubtab = reviewScope ? 'monthly' : 'dashboard';
     switchTab('home');
     document.getElementById('tabSwitcher').style.display     = 'flex';
@@ -1362,8 +1366,30 @@ function getTransactionEditorState(view) {
     };
 }
 
-function transactionRowsPerPage() {
-    return ROWS_PER_PAGE;
+function transactionRowsPerPage(view = 'drawer') {
+    return view === 'monthly' ? monthlyRowsPerPage : ROWS_PER_PAGE;
+}
+
+function scheduleMonthlyPageSize() {
+    if (typeof window === 'undefined' || activeTab !== 'monthly' || monthlyPageSizeFrame !== null) return;
+    monthlyPageSizeFrame = window.requestAnimationFrame(() => {
+        monthlyPageSizeFrame = null;
+        if (activeTab !== 'monthly') return;
+        const body = document.getElementById('monthlyTableBody');
+        if (body.contains(document.activeElement)) return;
+        const rows = [...body.querySelectorAll('tr')];
+        if (!monthlyViewFiltered.length || !rows.length) return;
+        const rowHeight = Math.max(...rows.map(row => row.getBoundingClientRect().height));
+        if (!rowHeight) return;
+        const homeBottom = document.getElementById('tabHome').getBoundingClientRect().bottom + window.scrollY;
+        const padding = parseFloat(getComputedStyle(document.querySelector('main')).paddingBottom);
+        const space = window.innerHeight - homeBottom - padding;
+        const size = Math.max(1, Math.min(ROWS_PER_PAGE, rows.length + Math.floor(space / rowHeight)));
+        if (size === monthlyRowsPerPage) return;
+        monthlyViewPage = Math.floor((monthlyViewPage - 1) * monthlyRowsPerPage / size) + 1;
+        monthlyRowsPerPage = size;
+        renderDrawerTable('monthly');
+    });
 }
 
 function setTransactionEditorFiltered(view, rows) {
@@ -1402,6 +1428,10 @@ function updateDrawerRowDate(row, value) {
 async function saveDrawerChanges(view = 'drawer') {
     const state = getTransactionEditorState(view);
     if (state.saving || !state.dirtyRows.size) return;
+    if (transactionDeletesInProgress.size) {
+        showToast('❌ Wait for transaction deletion to finish', 'error');
+        return;
+    }
     if (view === 'monthly') monthlyViewSaving = true;
     else drawerSaving = true;
     updateDrawerSaveButton(view);
@@ -1434,13 +1464,14 @@ async function saveDrawerChanges(view = 'drawer') {
 function renderDrawerTable(view = 'drawer') {
     const state = getTransactionEditorState(view);
     const search = (document.getElementById(state.searchId)?.value || '').toLowerCase();
-
     const filtered = state.data.filter(row => {
         const okSr = !search ||
             row.Type.toLowerCase().includes(search)    ||
             row.Expense.toLowerCase().includes(search) ||
             row.Date.includes(search)                  ||
-            row.Comments.toLowerCase().includes(search);
+            row.Comments.toLowerCase().includes(search) ||
+            (view === 'monthly' && [row.Account, String(row.Amount)]
+                .some(value => String(value || '').toLowerCase().includes(search)));
         return okSr;
     });
 
@@ -1454,6 +1485,11 @@ function renderDrawerTable(view = 'drawer') {
     });
     setTransactionEditorFiltered(view, filtered);
 
+    if (view === 'monthly') {
+        monthlyViewPage = Math.min(monthlyViewPage, Math.max(
+            1, Math.ceil(filtered.length / transactionRowsPerPage(view))
+        ));
+    }
     const pageIndex = view === 'monthly' ? monthlyViewPage : drawerPage;
     const rowsPerPage = transactionRowsPerPage(view);
     const start = (pageIndex - 1) * rowsPerPage;
@@ -1504,8 +1540,33 @@ function renderDrawerTable(view = 'drawer') {
             const tdAmt = document.createElement('td');
             tdAmt.className = `${row.Amount >= 0 ? 'amount-saving' : 'amount-expense'} tx-amount`;
             tdAmt.dataset.label = 'Amount';
-            tdAmt.textContent = (row.Amount >= 0 ? '+' : '−') +
-                new Intl.NumberFormat('da-DK', { maximumFractionDigits: 2 }).format(Math.abs(row.Amount));
+            if (view === 'monthly') {
+                const inpAmount = document.createElement('input');
+                inpAmount.className = `tx-amount-input ${row.Amount < 0 ? 'amount-expense' : 'amount-saving'}`;
+                inpAmount.type = 'number';
+                inpAmount.step = '0.0001';
+                inpAmount.value = row.Amount;
+                inpAmount.setAttribute('aria-label', 'Transaction amount');
+                inpAmount.addEventListener('change', () => {
+                    const value = inpAmount.value.trim() === '' ? NaN : Number(inpAmount.value);
+                    if (!Number.isFinite(value)) {
+                        inpAmount.value = row.Amount;
+                        showToast('❌ Enter a valid amount', 'error');
+                        return;
+                    }
+                    row.Amount = value;
+                    inpAmount.className = `tx-amount-input ${value < 0 ? 'amount-expense' : 'amount-saving'}`;
+                    row.kind = (value < 0 || !row.Type.startsWith('💰')) ? 'expense' : 'saving';
+                    markDrawerRowDirty(row, view);
+                    applyGlobalFilters();
+                    renderDashboard();
+                    renderMonthlyView();
+                });
+                tdAmt.appendChild(inpAmount);
+            } else {
+                tdAmt.textContent = (row.Amount >= 0 ? '+' : '−') +
+                    new Intl.NumberFormat('da-DK', { maximumFractionDigits: 2 }).format(Math.abs(row.Amount));
+            }
             tr.appendChild(tdAmt);
 
             // ── Sub-category (Expense) — editable ────
@@ -1563,23 +1624,25 @@ function renderDrawerTable(view = 'drawer') {
                 markDrawerRowDirty(row, view);
             });
             tdDesc.appendChild(inpDesc);
-            tr.appendChild(tdDesc);
+            if (view === 'monthly') tr.insertBefore(tdDesc, tdExp);
+            else tr.appendChild(tdDesc);
 
             // ── Account ───────────────────────────────
-            const tdAcct = document.createElement('td');
-            tdAcct.dataset.label = 'Account';
-            const acct = String(row.Account || '').toLowerCase();
-            const acctSel = document.createElement('select');
-            acctSel.className = `tx-acct-select tx-acct-${acct}`;
-            acctSel.innerHTML = accountOptionsHtml(acct);
-            acctSel.addEventListener('change', () => {
-                row.Account = acctSel.value;
-                acctSel.className = `tx-acct-select tx-acct-${acctSel.value}`;
-                markDrawerRowDirty(row, view);
-                if (view === 'monthly') renderMonthlyView();
-            });
-            tdAcct.appendChild(acctSel);
-            tr.appendChild(tdAcct);
+            if (view !== 'monthly') {
+                const tdAcct = document.createElement('td');
+                tdAcct.dataset.label = 'Account';
+                const acct = String(row.Account || '').toLowerCase();
+                const acctSel = document.createElement('select');
+                acctSel.className = `tx-acct-select tx-acct-${acct}`;
+                acctSel.innerHTML = accountOptionsHtml(acct);
+                acctSel.addEventListener('change', () => {
+                    row.Account = acctSel.value;
+                    acctSel.className = `tx-acct-select tx-acct-${acctSel.value}`;
+                    markDrawerRowDirty(row, view);
+                });
+                tdAcct.appendChild(acctSel);
+                tr.appendChild(tdAcct);
+            }
 
             // ── Analytics toggle ──────────────────────
             const tdExcl = document.createElement('td');
@@ -1606,6 +1669,28 @@ function renderDrawerTable(view = 'drawer') {
             tdExcl.appendChild(btn);
             tr.appendChild(tdExcl);
 
+            if (view === 'monthly') {
+                const tdActions = document.createElement('td');
+                tdActions.dataset.label = 'Actions';
+                tdActions.className = 'tx-actions-cell';
+                const duplicate = document.createElement('button');
+                duplicate.type = 'button';
+                duplicate.className = 'tx-action-btn tx-duplicate-btn';
+                duplicate.title = 'Duplicate transaction';
+                duplicate.setAttribute('aria-label', 'Duplicate transaction');
+                duplicate.textContent = '📋';
+                duplicate.addEventListener('click', () => duplicateTransaction(row));
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'btn-tx-delete tx-action-btn tx-delete-btn';
+                remove.title = 'Delete transaction';
+                remove.setAttribute('aria-label', 'Delete transaction');
+                remove.textContent = '🗑';
+                remove.addEventListener('click', () => deleteTransaction(row));
+                tdActions.appendChild(duplicate);
+                tdActions.appendChild(remove);
+                tr.appendChild(tdActions);
+            }
             tbody.appendChild(tr);
         });
     }
@@ -1622,10 +1707,17 @@ function renderDrawerTable(view = 'drawer') {
 
     renderDrawerPagination(view);
     updateDrawerSaveButton(view);
+    if (view === 'monthly') scheduleMonthlyPageSize();
 }
 
 function renderDrawerPagination(view = 'drawer') {
     const state = getTransactionEditorState(view);
+    if (view === 'monthly') {
+        document.getElementById(state.paginationId).innerHTML = paginationHtml(
+            monthlyViewPage, state.filtered.length, transactionRowsPerPage(view), 'changeMonthlyPage'
+        );
+        return;
+    }
     const total = Math.ceil(
         state.filtered.length / transactionRowsPerPage(view)
     );
@@ -1646,6 +1738,10 @@ function renderDrawerPagination(view = 'drawer') {
         onclick="changeDrawerPage(${currentPage+1}, '${view}')"
         ${currentPage===total?'disabled':''}>›</button>`;
     el.innerHTML = html;
+}
+
+function changeMonthlyPage(page) {
+    changeDrawerPage(page, 'monthly');
 }
 
 function changeDrawerPage(p, view = 'drawer') {
@@ -1673,27 +1769,11 @@ function sortDrawer(key, view = 'drawer') {
 // =====================================================
 function monthlyViewScopeMatches(row, scope = monthlyViewScope) {
     const account = String(row.Account || '').trim().toLowerCase();
-    return account === scope;
+    return scope === 'all' || account === scope;
 }
 
-function getMonthIndex(year, month) {
-    const numericYear = Number(year);
-    const numericMonth = Number(month);
-    if (!Number.isInteger(numericYear)
-        || !Number.isInteger(numericMonth)
-        || numericMonth < 1
-        || numericMonth > 12) {
-        return NaN;
-    }
-    return numericYear * 12 + numericMonth - 1;
-}
-
-function getMonthlyViewScopeRows(referenceDate = new Date(), scope = monthlyViewScope) {
-    const currentYear = referenceDate.getFullYear();
-
-    return rawData.filter(row =>
-        monthlyViewScopeMatches(row, scope) && Number(row.Year) === currentYear
-    );
+function getMonthlyViewScopeRows(scope = monthlyViewScope) {
+    return rawData.filter(row => monthlyViewScopeMatches(row, scope));
 }
 
 function isMonthlyReviewRow(row) {
@@ -1701,33 +1781,14 @@ function isMonthlyReviewRow(row) {
         && (isReviewCategory(row.Expense) || isReviewCategory(row.Type));
 }
 
-function renderMonthlyView(referenceDate = new Date()) {
-    const scopeRows = getMonthlyViewScopeRows(referenceDate);
+function renderMonthlyView() {
+    const scopeRows = getMonthlyViewScopeRows();
     const reviewRows = scopeRows.filter(isMonthlyReviewRow);
-    const currentMonthIndex = referenceDate.getFullYear() * 12
-        + referenceDate.getMonth();
-    const currentMonthSpend = scopeRows
-        .filter(row =>
-            row.PlannedReal === 'Real'
-            && !row.excluded
-            && row.Amount < 0
-            && getMonthIndex(row.Year, row.Month) === currentMonthIndex
-        )
-        .reduce((sum, row) => sum - row.Amount, 0);
 
     document.getElementById('monthlyReviewCount').textContent = String(reviewRows.length);
     const reviewKpi = document.getElementById('monthlyReviewKpi');
     reviewKpi.classList.toggle('active', monthlyViewReviewOnly);
     reviewKpi.setAttribute('aria-pressed', String(monthlyViewReviewOnly));
-    document.getElementById('monthlySpendTotal').textContent =
-        formatMoney(toDisplay(currentMonthSpend));
-    const monthLabel = referenceDate.toLocaleDateString('en-GB', {
-        month: 'short',
-        year: '2-digit',
-    }).replace(' ', ' ');
-    document.getElementById('monthlySpendLabel').textContent =
-        `Month Spend - ${monthLabel}`;
-
     monthlyViewData = monthlyViewReviewOnly ? [...reviewRows] : scopeRows;
     monthlyViewPage = Math.min(monthlyViewPage, Math.max(
         1,
@@ -1737,10 +1798,10 @@ function renderMonthlyView(referenceDate = new Date()) {
 }
 
 function setMonthlyScope(scope, render = true) {
-    if (!['anna', 'carlos', 'joint'].includes(scope)) return;
+    if (!['all', 'anna', 'carlos', 'joint'].includes(scope)) return;
     monthlyViewScope = scope;
     monthlyViewPage = 1;
-    ['anna', 'carlos', 'joint'].forEach(name => {
+    ['all', 'anna', 'carlos', 'joint'].forEach(name => {
         const active = name === scope;
         const button = document.getElementById(
             `monthlyScope${name.charAt(0).toUpperCase()}${name.slice(1)}`
@@ -1797,22 +1858,6 @@ function escHtml(s) {
         .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function txSortBy(key) {
-    if (txSort.key === key) {
-        txSort.dir = txSort.dir === 'asc' ? 'desc' : 'asc';
-    } else {
-        txSort.key = key;
-        txSort.dir = key === 'DateSortKey' || key === 'Amount' ? 'desc' : 'asc';
-    }
-    txPage = 1;
-    renderTransactionsTab();
-}
-
-function filterTransactions() {
-    txPage = 1;
-    renderTransactionsTab();
-}
-
 const FRONTEND_ACCOUNT_OPTIONS = {
     joint: 'Joint',
     anna: 'Anna',
@@ -1848,230 +1893,57 @@ function updateTxDataLists() {
     tyEl.innerHTML = types.map(t => `<option value="${escHtml(t)}">`).join('');
 }
 
-function renderTransactionsTab() {
-    const tbody = document.getElementById('txTableBody');
-    if (!tbody) return;
+async function deleteTransaction(row) {
+    if (transactionDeletesInProgress.has(row)) return;
+    if (monthlyViewSaving || drawerSaving) {
+        showToast('❌ Wait for changes to finish saving', 'error');
+        return;
+    }
+    if (!confirm('Delete this transaction?')) return;
+    transactionDeletesInProgress.add(row);
+    try {
+        await apiDeleteRow(row.id);
+        const index = rawData.indexOf(row);
+        if (index !== -1) rawData.splice(index, 1);
+        drawerData = drawerData.filter(r => r !== row);
+        drawerDirtyRows.delete(row);
+        monthlyViewDirtyRows.delete(row);
+        applyGlobalFilters();
+        if (activeTab === 'monthly') renderMonthlyView();
+        renderDrawerTable();
+        showToast('✅ Transaction deleted', 'success');
+    } catch (err) {
+        showToast('❌ Delete failed: ' + err.message, 'error');
+    } finally {
+        transactionDeletesInProgress.delete(row);
+    }
+}
 
-    const search   = (document.getElementById('txSearch')?.value || '').toLowerCase();
-    const acctFil  = document.getElementById('txAccountFilter')?.value  || 'all';
-    const exclFil  = document.getElementById('txExcludeFilter')?.value  || 'all';
-
-    const shown = rawData
-        .map((r, i) => ({ r, i }))
-        .filter(({ r }) => {
-            if (acctFil !== 'all' && r.Account !== acctFil) return false;
-            if (exclFil === 'included'  &&  r.excluded) return false;
-            if (exclFil === 'excluded'  && !r.excluded) return false;
-            if (search) {
-                const hay = [r.Date, r.Comments, r.Account, r.Expense, r.Type, String(r.Amount)]
-                    .join(' ').toLowerCase();
-                if (!hay.includes(search)) return false;
-            }
-            return true;
-        })
-        .sort((a, b) => {
-            let av = a.r[txSort.key], bv = b.r[txSort.key];
-            if (txSort.key === 'Amount') { av = Math.abs(a.r.Amount); bv = Math.abs(b.r.Amount); }
-            if (typeof av === 'string') return txSort.dir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
-            return txSort.dir === 'asc' ? av - bv : bv - av;
-        });
-    const rowsPerPage = transactionRowsPerPage('transactions');
-    const totalPages = Math.ceil(shown.length / rowsPerPage);
-    txPage = Math.min(Math.max(txPage, 1), Math.max(totalPages, 1));
-    const pageRows = shown.slice((txPage - 1) * rowsPerPage, txPage * rowsPerPage);
-
-    updateTxDataLists();
-
-    // Update sort arrows
-    document.querySelectorAll('.tx-sort-arrow').forEach(el => {
-        const col = el.dataset.col;
-        el.textContent = col === txSort.key ? (txSort.dir === 'asc' ? '↑' : '↓') : '↕';
-    });
-
-    tbody.innerHTML = '';
-    pageRows.forEach(({ r, i }) => {
-        const amtCls = r.Amount >= 0 ? 'amount-saving' : 'amount-expense';
-        const amtFmt = (r.kind === 'expense' ? '−' : '+') +
-            new Intl.NumberFormat('da-DK', { maximumFractionDigits: 2 }).format(Math.abs(r.Amount));
-        const acctVal  = String(r.Account || '').toLowerCase();
-        const exclCls  = r.excluded ? 'tx-excl-btn tx-excluded' : 'tx-excl-btn tx-included';
-        const exclTxt  = r.excluded ? '🚫 Off' : '✅ On';
-
-        const tr = document.createElement('tr');
-        if (r.excluded) tr.classList.add('tx-row-dimmed');
-
-        const acctOptsHtml = accountOptionsHtml(acctVal);
-
-        tr.innerHTML = `
-            <td data-label="Date"><input class="tx-date-input" value="${escHtml(r.Date)}" data-idx="${i}" placeholder="YYYY-MM-DD" aria-label="Transaction date (YYYY-MM-DD)"></td>
-            <td data-label="Account"><select class="tx-acct-select tx-acct-${acctVal}" data-idx="${i}">
-                ${acctOptsHtml}
-            </select></td>
-            <td data-label="Description"><input class="tx-comment-input" value="${escHtml(r.Comments)}" data-idx="${i}" placeholder="Add comment…" title="${escHtml(r.Comments)}"></td>
-            <td data-label="Amount" class="${amtCls} tx-amount"><input class="tx-amount-input ${amtCls}" type="number" step="0.01" value="${r.Amount}" data-idx="${i}"></td>
-            <td data-label="Sub-category"><input class="tx-cat-input" list="expenseOptions"
-                    value="${escHtml(r.Expense)}" data-field="Expense" data-idx="${i}"></td>
-            <td data-label="Category"><input class="tx-cat-input" list="typeOptions"
-                    value="${escHtml(r.Type)}" data-field="Type" data-idx="${i}"></td>
-            <td data-label="Analytics"><button class="${exclCls}" data-idx="${i}">${exclTxt}</button></td>
-            <td data-label="Actions" class="tx-actions-cell">
-                <button class="tx-action-btn tx-save-btn" data-idx="${i}" title="Save changes to CSV" aria-label="Save transaction">\ud83d\udcbe</button>
-                <button class="tx-action-btn tx-duplicate-btn" data-idx="${i}" title="Duplicate transaction below" aria-label="Duplicate transaction">\ud83d\udccb</button>
-                <button class="btn-tx-delete tx-action-btn tx-delete-btn" data-idx="${i}" title="Delete transaction" aria-label="Delete transaction">\ud83d\uddd1</button>
-            </td>
-        `;
-        tbody.appendChild(tr);
-    });
-    renderTransactionsPagination(shown.length, totalPages, rowsPerPage);
-
-    // Category edit
-    tbody.querySelectorAll('.tx-cat-input').forEach(inp => {
-        inp.addEventListener('change', e => {
-            const idx   = parseInt(e.target.dataset.idx, 10);
-            const field = e.target.dataset.field;
-            if (!isNaN(idx) && rawData[idx]) {
-                rawData[idx][field] = e.target.value.trim();
-                updateTxDataLists();
-                // Refresh analytics data silently
-                applyGlobalFilters();
-            }
-        });
-    });
-
-    // Amount edit
-    tbody.querySelectorAll('.tx-amount-input').forEach(inp => {
-        inp.addEventListener('change', e => {
-            const idx = parseInt(e.target.dataset.idx, 10);
-            if (!isNaN(idx) && rawData[idx]) {
-                const val = parseFloat(e.target.value);
-                if (isNaN(val)) return;
-                rawData[idx].Amount = val;
-                rawData[idx].kind = val < 0 ? 'expense' : 'saving';
-                const newCls = val < 0 ? 'amount-expense' : 'amount-saving';
-                const oldCls = val < 0 ? 'amount-saving' : 'amount-expense';
-                e.target.classList.replace(oldCls, newCls);
-                const td = e.target.closest('td');
-                if (td) { td.classList.replace(oldCls, newCls); }
-                applyGlobalFilters();
-            }
-        });
-    });
-
-    // Comment edit
-    tbody.querySelectorAll('.tx-comment-input').forEach(inp => {
-        inp.addEventListener('change', e => {
-            const idx = parseInt(e.target.dataset.idx, 10);
-            if (!isNaN(idx) && rawData[idx]) {
-                rawData[idx].Comments = e.target.value;
-                e.target.title = e.target.value;
-            }
-        });
-    });
-
-    // Exclude toggle
-    tbody.querySelectorAll('.tx-excl-btn').forEach(btn => {
-        btn.addEventListener('click', e => {
-            const idx = parseInt(e.target.dataset.idx, 10);
-            if (!isNaN(idx) && rawData[idx]) {
-                rawData[idx].excluded = !rawData[idx].excluded;
-                applyGlobalFilters();
-                renderTransactionsTab();
-            }
-        });
-    });
-
-    // Save row
-    tbody.querySelectorAll('.tx-save-btn').forEach(btn => {
-        btn.addEventListener('click', async e => {
-            const idx = parseInt(e.target.dataset.idx, 10);
-            if (isNaN(idx) || !rawData[idx]) return;
-            try {
-                await apiSaveRow(rawData[idx]);
-                showToast('✅ Saved', 'success');
-            } catch (err) {
-                showToast('❌ Save failed: ' + err.message, 'error');
-            }
-        });
-    });
-
-    // Delete row
-    tbody.querySelectorAll('.btn-tx-delete').forEach(btn => {
-        btn.addEventListener('click', async e => {
-            const idx = parseInt(e.target.dataset.idx, 10);
-            if (isNaN(idx) || !rawData[idx]) return;
-            if (!confirm('Delete this transaction?')) return;
-            const row = rawData[idx];
-            try {
-                await apiDeleteRow(row.id);
-                rawData.splice(idx, 1);
-                drawerData = drawerData.filter(r => r !== row);
-                applyGlobalFilters();
-                renderTransactionsTab();
-                showToast('✅ Transaction deleted', 'success');
-            } catch (err) {
-                showToast('❌ Delete failed: ' + err.message, 'error');
-            }
-        });
-    });
-
-    tbody.querySelectorAll('.tx-duplicate-btn').forEach(btn => {
-        btn.addEventListener('click', async e => {
-            const idx = parseInt(e.currentTarget.dataset.idx, 10);
-            if (isNaN(idx) || !rawData[idx]) return;
-
-            const source = rawData[idx];
-            const duplicate = {
-                ...source,
-                id: '',
-                sourceSystem: '',
-                sourceEntryReference: '',
-                insertedAt: null,
-            };
-            try {
-                const saved = await apiSaveRow(duplicate, source.id);
-                const newRow = supabaseDataToRow(saved);
-                const sourceIndex = rawData.indexOf(source);
-                rawData.splice(sourceIndex + 1, 0, newRow);
-                const drawerSourceIndex = drawerData.indexOf(source);
-                if (drawerSourceIndex !== -1) drawerData.splice(drawerSourceIndex + 1, 0, newRow);
-                applyGlobalFilters();
-                renderDashboard();
-                if (activeTab === 'highlights') renderHighlightsTab();
-                if (activeTab === 'transactions') renderTransactionsTab();
-                renderDrawerTable();
-                showToast('✅ Transaction duplicated', 'success');
-            } catch (err) {
-                showToast('❌ Duplicate failed: ' + err.message, 'error');
-            }
-        });
-    });
-
-    // Date edit
-    tbody.querySelectorAll('.tx-date-input').forEach(inp => {
-        inp.addEventListener('change', e => {
-            const idx = parseInt(e.target.dataset.idx, 10);
-            if (!isNaN(idx) && rawData[idx]) {
-                const val = e.target.value.trim();
-                if (!updateDrawerRowDate(rawData[idx], val)) {
-                    e.target.value = rawData[idx].Date;
-                    showToast('❌ Enter a valid date in YYYY-MM-DD format', 'error');
-                    return;
-                }
-                applyGlobalFilters();
-            }
-        });
-    });
-
-    // Account edit
-    tbody.querySelectorAll('.tx-acct-select').forEach(sel => {
-        sel.addEventListener('change', e => {
-            const idx = parseInt(e.target.dataset.idx, 10);
-            if (!isNaN(idx) && rawData[idx]) {
-                rawData[idx].Account = e.target.value;
-                e.target.className = `tx-acct-select tx-acct-${e.target.value}`;
-            }
-        });
-    });
+async function duplicateTransaction(source) {
+    const duplicate = {
+        ...source,
+        id: '',
+        sourceSystem: '',
+        sourceEntryReference: '',
+        insertedAt: null,
+    };
+    try {
+        const saved = await apiSaveRow(duplicate);
+        const newRow = supabaseDataToRow(saved);
+        const sourceIndex = rawData.indexOf(source);
+        if (sourceIndex === -1) rawData.push(newRow);
+        else rawData.splice(sourceIndex + 1, 0, newRow);
+        const drawerSourceIndex = drawerData.indexOf(source);
+        if (drawerSourceIndex !== -1) drawerData.splice(drawerSourceIndex + 1, 0, newRow);
+        applyGlobalFilters();
+        renderDashboard();
+        if (activeTab === 'highlights') renderHighlightsTab();
+        if (activeTab === 'monthly') renderMonthlyView();
+        renderDrawerTable();
+        showToast('✅ Transaction duplicated', 'success');
+    } catch (err) {
+        showToast('❌ Duplicate failed: ' + err.message, 'error');
+    }
 }
 
 // =====================================================
@@ -2287,50 +2159,10 @@ function paginationHtml(page, totalCount, rowsPerPage, handler) {
         </div>` : ''}`;
 }
 
-function renderTransactionsPagination(
-    totalCount,
-    totalPages,
-    rowsPerPage = transactionRowsPerPage('transactions')
-) {
-    const pagination = document.getElementById('txPagination');
-    if (!pagination) return;
-    pagination.innerHTML = paginationHtml(txPage, totalCount, rowsPerPage, 'changeTransactionsPage');
-}
-
 function changeRulesPage(page) {
     if (!Number.isInteger(page) || page < 1) return;
     rulePage = page;
     renderCategoriesTab();
-}
-
-function changeTransactionsPage(page) {
-    if (!Number.isInteger(page) || page < 1) return;
-    txPage = page;
-    renderTransactionsTab();
-}
-
-function addTransaction() {
-    const today = new Date();
-    const dateStr = formatLocalDate(today);
-    const newRow = {
-        Expense:     'Misc',
-        PlannedReal: 'Real',
-        Type:        '🛍️ Shopping',
-        Date:        dateStr,
-        DateSortKey: parseDateSortKey(dateStr),
-        Month:       today.getMonth() + 1,
-        Year:        today.getFullYear(),
-        Amount:      0,
-        Comments:    '',
-        Account:     '',
-        kind:        'expense',
-        excluded:    false,
-    };
-    rawData.unshift(newRow);
-    txPage = 1;
-    updateTxDataLists();
-    applyGlobalFilters();
-    renderTransactionsTab();
 }
 
 // =====================================================
@@ -2808,6 +2640,12 @@ function renderHighlightsSavingsChart(rows, selectedYears, currency) {
         };
         new ResizeObserver(updateHeaderHeight).observe(header);
         updateHeaderHeight();
+        const monthlyLayoutObserver = new ResizeObserver(scheduleMonthlyPageSize);
+        for (const selector of ['.home-subtab-bar', '.monthly-view-kpis', '.monthly-view-toolbar', '#monthlyPagination', '#transactionInsertDate']) {
+            monthlyLayoutObserver.observe(document.querySelector(selector));
+        }
+        window.addEventListener('resize', scheduleMonthlyPageSize);
+        document.getElementById('monthlyTableBody').addEventListener('focusout', scheduleMonthlyPageSize);
         applyChartTheme();
         initializeSupabaseAuth().catch(error => {
             setAuthMessage('Could not initialize Supabase: ' + error.message);

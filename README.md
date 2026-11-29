@@ -42,11 +42,15 @@ includes manual entries and is not the time of the last Enable Banking run; a
 run that adds no transactions does not change it.
 The value is read on sign-in and after transaction changes.
 
-On sign-in, Home opens Review for the first account with pending items in the
+On sign-in, Home opens Transactions for the first account with pending items in the
 current calendar year. Anna's account is checked first for Anna's sign-in,
 then Joint and Carlos; other sign-ins check Joint and Carlos. If none have
 pending items, Home opens Dashboard. Transactions excluded from analytics do
-not count, matching the Review tab's count.
+not count. The Transactions tab shows all years and supports all accounts
+or a selected account;
+its review message counts pending items across all years and toggles the review filter.
+Edits in this view are saved in bulk. The number of rows per page adjusts to
+the available screen height.
 
 ## Investments
 
@@ -180,7 +184,8 @@ months without payments. It uses today's house and mortgage values throughout,
 not historical valuations. The cumulative interest line is hidden by default;
 select **Interest** in the chart legend to show positive interest costs on the
 same scale. Refunds reduce that total. Hover over a month to see its
-contributing entries; use **Installments** to view the table and **Graph** to return to the chart.
+contributing entries; use **Installments** to view the table and **Overview** to return to the chart.
+The house diagram remains visible in both subtabs.
 
 ## 3. Run server 
 

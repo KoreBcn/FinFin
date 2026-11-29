@@ -12,7 +12,7 @@
     <link rel="alternate icon" href="icons/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <title>MollerupFin</title>
-    <link rel="stylesheet" href="styles.css?v=72">
+    <link rel="stylesheet" href="styles.css?v=74">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 </head>
@@ -230,10 +230,9 @@
     <div id="tabHome" class="tab-panel" style="display:none">
         <div class="home-subtab-bar">
             <div class="investment-subtabs" role="tablist" aria-label="Home sections">
-                <button type="button" id="homeMonthlyTab" class="investment-subtab" role="tab" aria-selected="false" aria-controls="tabMonthly" onclick="switchHomeSubtab('monthly')">Review</button>
+                <button type="button" id="homeMonthlyTab" class="investment-subtab" role="tab" aria-selected="false" aria-controls="tabMonthly" onclick="switchHomeSubtab('monthly')">Transactions</button>
                 <button type="button" id="homeDashboardTab" class="investment-subtab active" role="tab" aria-selected="true" aria-controls="tabDashboard" onclick="switchHomeSubtab('dashboard')">Dashboard</button>
                 <button type="button" id="homeHighlightsTab" class="investment-subtab" role="tab" aria-selected="false" aria-controls="tabHighlights" onclick="switchHomeSubtab('highlights')">Highlights</button>
-                <button type="button" id="homeTransactionsTab" class="investment-subtab" role="tab" aria-selected="false" aria-controls="tabTransactions" onclick="switchHomeSubtab('transactions')">Transactions</button>
                 <button type="button" id="homeCategoriesTab" class="investment-subtab" role="tab" aria-selected="false" aria-controls="tabCategories" onclick="switchHomeSubtab('categories')">Categories</button>
             </div>
             <span id="transactionInsertDate" class="transaction-insert-date" role="status" aria-live="polite">Last updated: &mdash;</span>
@@ -245,13 +244,20 @@
         <section class="kpi-section monthly-view-kpis">
             <button type="button" id="monthlyReviewKpi" class="kpi-card hl-kpi-action" onclick="toggleMonthlyReviewFilter()"
                 aria-pressed="false">
-                <div class="kpi-top"><span class="kpi-icon">⚠️</span><span class="kpi-label">Transactions to Review</span></div>
-                <div class="kpi-real" id="monthlyReviewCount">0</div>
+                <span>⚠️ <strong id="monthlyReviewCount">0</strong> transactions to review</span>
             </button>
-            <div class="kpi-card expenses-card">
-                <div class="kpi-top"><span class="kpi-icon">📉</span><span class="kpi-label" id="monthlySpendLabel">Month Spend</span></div>
-                <div class="kpi-real" id="monthlySpendTotal">—</div>
+            <div class="toggle-group" role="group" aria-label="Transaction account scope">
+                <button type="button" id="monthlyScopeAll" class="toggle-btn active" aria-pressed="true"
+                    onclick="setMonthlyScope('all')">All</button>
+                <button type="button" id="monthlyScopeAnna" class="toggle-btn" aria-pressed="false"
+                    onclick="setMonthlyScope('anna')">Anna</button>
+                <button type="button" id="monthlyScopeCarlos" class="toggle-btn" aria-pressed="false"
+                    onclick="setMonthlyScope('carlos')">Carlos</button>
+                <button type="button" id="monthlyScopeJoint" class="toggle-btn" aria-pressed="false"
+                    onclick="setMonthlyScope('joint')">Joint</button>
             </div>
+            <button type="button" class="transaction-add-btn" onclick="openTxModal(null, monthlyViewScope === 'all' ? '' : monthlyViewScope)"
+                title="Add transaction" aria-label="Add transaction">+</button>
         </section>
 
         <section class="monthly-view-panel">
@@ -262,14 +268,6 @@
                 <div class="monthly-view-actions">
                     <button class="btn-tx-add monthly-save-btn" id="monthlySaveButton" type="button"
                         onclick="saveDrawerChanges('monthly')" aria-label="Save changes" title="Save changes" disabled>💾</button>
-                    <div class="toggle-group" role="group" aria-label="Review account scope">
-                        <button type="button" id="monthlyScopeAnna" class="toggle-btn active" aria-pressed="true"
-                            onclick="setMonthlyScope('anna')">Anna</button>
-                        <button type="button" id="monthlyScopeCarlos" class="toggle-btn" aria-pressed="false"
-                            onclick="setMonthlyScope('carlos')">Carlos</button>
-                        <button type="button" id="monthlyScopeJoint" class="toggle-btn" aria-pressed="false"
-                            onclick="setMonthlyScope('joint')">Joint</button>
-                    </div>
                 </div>
             </div>
             <div class="drawer-table-wrapper monthly-view-table">
@@ -278,18 +276,18 @@
                         <tr>
                             <th onclick="sortDrawer('Date', 'monthly')">Date ↕</th>
                             <th onclick="sortDrawer('Amount', 'monthly')">Amount ↕</th>
-                            <th>Sub-category</th>
-                            <th>Category</th>
-                            <th>Description</th>
-                            <th>Account</th>
+                            <th onclick="sortDrawer('Comments', 'monthly')">Description ↕</th>
+                            <th onclick="sortDrawer('Expense', 'monthly')">Sub-category ↕</th>
+                            <th onclick="sortDrawer('Type', 'monthly')">Category ↕</th>
                             <th>Analytics</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody id="monthlyTableBody"></tbody>
                 </table>
             </div>
-            <div class="drawer-pagination tx-pagination" id="monthlyPagination"></div>
         </section>
+        <div class="tx-pagination" id="monthlyPagination"></div>
     </div>
 
     <!-- ═══════════════════════════════════════════
@@ -402,51 +400,6 @@
         </section>
     </div>
 
-    <!-- ═══════════════════════════════════════════
-         TRANSACTIONS TAB
-    ════════════════════════════════════════════ -->
-    <div id="tabTransactions" class="tab-panel" role="tabpanel" aria-labelledby="homeTransactionsTab" style="display:none">
-
-        <!-- Toolbar -->
-        <div class="tx-toolbar">
-            <input type="text" id="txSearch" class="tx-search-input"
-                placeholder="🔍 Search description, category, account..."
-                oninput="filterTransactions()">
-            <select id="txAccountFilter" onchange="filterTransactions()">
-                <option value="all">All accounts</option>
-                <option value="joint">Joint</option>
-                <option value="anna">Anna</option>
-                <option value="carlos">Carlos</option>
-            </select>
-            <select id="txExcludeFilter" onchange="filterTransactions()">
-                <option value="all">All transactions</option>
-                <option value="included">Included in analytics</option>
-                <option value="excluded">Excluded from analytics</option>
-            </select>
-            <button type="button" class="transaction-add-btn" onclick="openTxModal(null)"
-                title="Add transaction" aria-label="Add transaction">+</button>
-        </div>
-
-        <!-- Table -->
-        <div class="tx-table-wrap">
-            <table class="tx-table">
-                <thead>
-                    <tr>
-                        <th class="tx-sortable" onclick="txSortBy('DateSortKey')">Date <span class="tx-sort-arrow" data-col="DateSortKey">↕</span></th>
-                        <th class="tx-sortable" onclick="txSortBy('Account')">Account <span class="tx-sort-arrow" data-col="Account">↕</span></th>
-                        <th class="tx-sortable" onclick="txSortBy('Comments')">Description <span class="tx-sort-arrow" data-col="Comments">↕</span></th>
-                        <th class="tx-sortable" onclick="txSortBy('Amount')">Amount <span class="tx-sort-arrow" data-col="Amount">↕</span></th>
-                        <th class="tx-sortable" onclick="txSortBy('Expense')">Sub-category <span class="tx-sort-arrow" data-col="Expense">↕</span></th>
-                        <th class="tx-sortable" onclick="txSortBy('Type')">Category <span class="tx-sort-arrow" data-col="Type">↕</span></th>
-                        <th title="Excluded rows are hidden from all charts and KPIs">Analytics</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody id="txTableBody"></tbody>
-            </table>
-        </div>
-        <div id="txPagination" class="tx-pagination"></div>
-    </div>
     <!-- ═══════════════════════════════════════════
          CATEGORIES TAB
     ════════════════════════════════════════════ -->
@@ -654,22 +607,25 @@
             </div>
         </dialog>
     </div>
-        <section id="investmentHouse" class="house-layout" style="display:none" aria-label="Mortgage">
+        <section id="investmentHouse" class="mortgage-view" style="display:none" aria-label="Mortgage">
+            <div class="investment-subtabs" role="tablist" aria-label="Mortgage sections">
+                <button id="houseGraphButton" class="investment-subtab active" type="button" role="tab"
+                    aria-controls="houseHistory" aria-selected="true">Overview</button>
+                <button id="houseInstallmentsButton" class="investment-subtab" type="button" role="tab"
+                    aria-controls="houseTableView" aria-selected="false">Installments</button>
+            </div>
+            <div class="house-layout">
             <div class="house-panel house-installments-panel">
                 <div class="house-panel-heading">
-                    <h2>Installments</h2>
+                    <h2 id="houseSectionTitle">Overview</h2>
                     <div class="portfolio-heading-actions">
                         <button id="houseAddInstallment" class="btn-primary house-add" type="button" aria-label="Add installment" title="Add installment" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
-                        <div class="portfolio-view-buttons" role="group" aria-label="Installments view">
-                            <button id="houseInstallmentsButton" class="btn-secondary" type="button" aria-controls="houseTableView" aria-pressed="false">Installments</button>
-                            <button id="houseGraphButton" class="btn-secondary" type="button" aria-controls="houseHistory" aria-pressed="true">Graph</button>
-                        </div>
                     </div>
                 </div>
                 <p id="houseLoadStatus" class="house-note" role="status" aria-live="polite"></p>
                 <button id="houseRetryConfig" class="btn-secondary" type="button" hidden>Retry configuration</button>
                 <p id="houseActionStatus" class="house-note" role="status" aria-live="polite"></p>
-                <section id="houseHistory" class="house-history" aria-labelledby="houseHistoryTitle">
+                <section id="houseHistory" class="house-history" role="tabpanel" aria-labelledby="houseGraphButton">
                     <h3 id="houseHistoryTitle">Equity, debt &amp; interest over time</h3>
                     <p class="house-note">Month-end estimates use current house and mortgage values. Select Interest to see cumulative costs as positive amounts; refunds reduce the total.</p>
                     <p id="houseHistoryStatus" class="house-note" role="status" aria-live="polite"></p>
@@ -677,7 +633,7 @@
                         <canvas id="houseHistoryChart" role="img" aria-label="Monthly equity, debt and cumulative interest in DKK"></canvas>
                     </div>
                 </section>
-                <div id="houseTableView" class="house-table-view" hidden>
+                <div id="houseTableView" class="house-table-view" role="tabpanel" aria-labelledby="houseInstallmentsButton" hidden>
                     <div class="house-table-wrap">
                         <table class="house-table">
                             <thead><tr><th>Date</th><th>Concept</th><th>Amount DKK</th><th></th></tr></thead>
@@ -721,11 +677,13 @@
                 <div class="house-diagram-wrap" tabindex="0" aria-describedby="houseAmounts">
                     <svg id="houseDiagram" class="house-diagram" viewBox="0 0 300 310" role="img" aria-label="House debt and equity">
                         <defs><clipPath id="houseClip"><path d="M10 80 L150 0 L290 80 V300 H10 Z"></path></clipPath></defs>
+                        <path d="M215 38 V15 H245 V55" class="house-chimney" aria-hidden="true"></path>
                         <g clip-path="url(#houseClip)">
                             <rect x="10" y="0" width="280" height="300" class="house-debt-fill"></rect>
                             <rect id="houseEquityFill" x="10" y="300" width="280" height="0" class="house-equity-fill"></rect>
                         </g>
                         <path d="M10 80 L150 0 L290 80 V300 H10 Z" class="house-outline"></path>
+                        <path d="M48 300 V225 H92 V300 M82 265 H84" class="house-door" aria-hidden="true"></path>
                         <text id="houseDebtPercent" class="house-percent" x="150" text-anchor="middle" dominant-baseline="middle"></text>
                         <text id="houseEquityPercent" class="house-percent" x="150" text-anchor="middle" dominant-baseline="middle"></text>
                     </svg>
@@ -740,6 +698,7 @@
                 </div>
                 <p id="houseValueStatus" class="house-note" role="status" aria-live="polite"></p>
                 <p class="house-note">Equity includes principal payments, manual adjustments and the change in house value. Bank interest transactions are excluded. Debt is the house value minus equity; this is an estimate, not the actual mortgage balance.</p>
+            </div>
             </div>
         </section>
 </main>
@@ -756,8 +715,8 @@
 <script src="date-utils.js?v=1"></script>
 <script src="investment-math.js?v=1"></script>
 <script src="investments.js?v=36"></script>
-<script src="house.js?v=18"></script>
-<script src="app.js?v=34"></script>
+<script src="house.js?v=19"></script>
+<script src="app.js?v=36"></script>
     <script>
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     </script>

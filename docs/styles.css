@@ -356,10 +356,10 @@ main {
 .home-subtab-bar .investment-subtabs { border-bottom: 0; }
 .transaction-insert-date { max-width: 100%; margin-left: auto; margin-right: 0.75rem; color: var(--text-light); text-align: right; font-size: 0.75rem; overflow-wrap: anywhere; }
 .home-subtab-bar .transaction-insert-date { color: #dbeafe; }
-.kpi-section.monthly-view-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-.kpi-section.monthly-view-kpis .kpi-card { width: 100%; min-width: 0; }
+.kpi-section.monthly-view-kpis { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; width: 100%; }
+.kpi-section.monthly-view-kpis .kpi-card { flex: 1 1 15rem; width: auto; min-width: 0; padding: 0.75rem 1rem; text-align: left; }
 .monthly-view-panel {
-    min-height: 520px; overflow: hidden; display: flex; flex-direction: column;
+    overflow: hidden; display: flex; flex-direction: column;
     background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius);
 }
 .monthly-view-toolbar {
@@ -402,13 +402,22 @@ main {
     transform: none;
     box-shadow: none;
 }
-.monthly-view-table { min-height: 360px; max-height: none; overflow: visible; }
+.monthly-view-table { flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; }
+.monthly-view-table table { min-width: 700px; }
+.monthly-view-table th:nth-child(1) { width: 7rem; }
+.monthly-view-table th:nth-child(2) { width: 7rem; }
+.monthly-view-table th:nth-child(3) { width: 30%; }
+.monthly-view-table th:nth-child(6) { width: 6rem; }
+.monthly-view-table th:nth-child(7) { width: 5rem; }
+.monthly-view-table td:last-child { padding-inline: 0.35rem; }
+.monthly-view-table .tx-amount-input { width: 100%; min-width: 0; }
 .monthly-view-table thead { z-index: 2; }
 #monthlyReviewKpi.active {
     border-color: #f59e0b;
     box-shadow: 0 0 0 2px rgba(245,158,11,0.25), var(--shadow-lg);
 }
 #investmentPortfolio[hidden], #investmentHouse[hidden] { display: none; }
+.mortgage-view { display: flex; flex-direction: column; gap: 0.75rem; }
 .house-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.8fr); gap: 0.75rem; }
 .house-panel { min-width: 0; padding: 1.25rem; background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); }
 .house-panel h2 { font-size: 1.2rem; }
@@ -464,6 +473,8 @@ main {
 .house-debt-fill { fill: #3b6ea5; }
 .house-equity-fill { fill: #10b981; }
 .house-outline { fill: none; stroke: var(--text); stroke-width: 3; stroke-linejoin: round; }
+.house-chimney { fill: var(--card-bg); stroke: var(--text); stroke-width: 3; stroke-linejoin: round; }
+.house-door { fill: none; stroke: var(--text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .house-percent { fill: white; font-size: 15px; font-weight: 700; paint-order: stroke; stroke: #1e293b; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .house-tooltip { display: none; position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 12rem; padding: 0.6rem; color: var(--text); background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); pointer-events: none; }
 .house-diagram-wrap:hover .house-tooltip, .house-diagram-wrap:focus .house-tooltip { display: block; }
@@ -627,15 +638,15 @@ table.tx-table.investment-table tbody td.investment-portfolio-heat {
     .home-subtab-bar { display: contents; }
     .home-subtab-bar .investment-subtabs { border-bottom: 1px solid var(--border); }
     .home-subtab-bar .transaction-insert-date { order: 1; align-self: center; margin: 0; text-align: center; }
-    .kpi-section.monthly-view-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .monthly-view-toolbar {
         align-items: center;
-        flex-direction: row;
+        flex-wrap: nowrap;
         gap: 0.4rem;
         padding: 0.6rem;
     }
     .monthly-view-search {
         min-width: 0;
+        flex: 1 1 0;
         width: auto;
         padding: 0;
     }
@@ -646,8 +657,8 @@ table.tx-table.investment-table tbody td.investment-portfolio-heat {
         gap: 0.35rem;
         padding: 0;
     }
-    .monthly-view-actions .toggle-group { width: auto; }
-    .monthly-view-actions .toggle-btn {
+    .monthly-view-kpis .toggle-group { width: auto; }
+    .monthly-view-kpis .toggle-btn {
         flex: 0 0 auto;
         padding-inline: 0.45rem;
     }
@@ -1790,7 +1801,6 @@ body.is-authenticated .auth-gate { display: none; }
     .monthly-view-table {
         overflow-x: auto;
     }
-    #tabTransactions .tx-table { min-width: 820px; }
     #tabCategories .tx-table { min-width: 1000px; }
     .monthly-view-table table,
     .drawer-table-wrapper table { min-width: 760px; }
@@ -1801,23 +1811,18 @@ body.is-authenticated .auth-gate { display: none; }
         max-height: 65vh;
     }
     .tx-table-wrap table.tx-table { min-width: 0; width: 100%; }
-    #tabTransactions .tx-table thead,
     #tabCategories .tx-table thead,
     .monthly-view-table thead { display: table-header-group; }
-    #tabTransactions .tx-table,
     #tabCategories .tx-table,
     .monthly-view-table table { display: table; width: 100%; }
-    #tabTransactions .tx-table tbody,
     #tabCategories .tx-table tbody,
     .monthly-view-table tbody { display: table-row-group; }
-    #tabTransactions .tx-table tbody tr,
     #tabCategories .tx-table tbody tr,
     .monthly-view-table tbody tr {
         display: table-row;
         padding: 0;
         border-bottom: 1px solid var(--border);
     }
-    #tabTransactions .tx-table tbody td,
     #tabCategories .tx-table tbody td,
     .monthly-view-table tbody td {
         display: table-cell;
@@ -1828,34 +1833,29 @@ body.is-authenticated .auth-gate { display: none; }
         white-space: nowrap;
         overflow: hidden;
     }
-    #tabTransactions .tx-table tbody td::before,
     #tabCategories .tx-table tbody td::before,
     .monthly-view-table tbody td::before {
         content: none;
     }
-    #tabTransactions .tx-table tbody td:nth-child(3),
-    #tabTransactions .tx-table tbody td:last-child,
     #tabCategories .tx-table tbody td:last-child,
     .monthly-view-table tbody td:nth-child(3),
     .monthly-view-table tbody td:nth-child(4),
     .monthly-view-table tbody td:nth-child(5) {
         grid-column: auto;
     }
-    #tabTransactions .tx-table input,
-    #tabTransactions .tx-table select,
     #tabCategories .tx-table input,
     #tabCategories .tx-table select,
     .monthly-view-table input,
     .monthly-view-table select { width: 100%; min-width: 0; }
-    .monthly-view-table table { min-width: 562px; }
+    .monthly-view-table { max-height: none; overflow-y: hidden; }
+    .monthly-view-table table { min-width: 700px; }
     .monthly-view-table th:nth-child(1) { width: 86px; }
-    .monthly-view-table th:nth-child(2) { width: 86px; }
-    .monthly-view-table th:nth-child(3) { width: 105px; }
-    .monthly-view-table th:nth-child(4) { width: 90px; }
-    .monthly-view-table th:nth-child(5) { width: 125px; }
-    .monthly-view-table th:nth-child(7) { width: 70px; }
-    .monthly-view-table th:nth-child(6),
-    .monthly-view-table td[data-label="Account"] { display: none; }
+    .monthly-view-table th:nth-child(2) { width: 90px; }
+    .monthly-view-table th:nth-child(3) { width: 190px; }
+    .monthly-view-table th:nth-child(4) { width: 105px; }
+    .monthly-view-table th:nth-child(5) { width: 90px; }
+    .monthly-view-table th:nth-child(6) { width: 70px; }
+    .monthly-view-table th:nth-child(7) { width: 75px; }
     .monthly-view-table thead th,
     .monthly-view-table tbody td { padding: 0.35rem 0.25rem; }
     .monthly-view-table input { padding-inline: 0.25rem; }
@@ -1897,6 +1897,8 @@ body.is-authenticated .auth-gate { display: none; }
 
 @media (max-width: 480px) {
     main { padding: 0.65rem; }
+    #monthlyPagination .page-btn:not(.pagination-arrow):not(.active),
+    #monthlyPagination .tx-pagination-ellipsis { display: none; }
     .home-subtab-bar .investment-subtabs { max-width: 100%; }
     .home-subtab-bar .investment-subtab { min-width: 0; padding-inline: 0.4rem; font-size: 0.875rem; }
     .header-content { padding-inline: 0.7rem; }

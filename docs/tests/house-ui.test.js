@@ -39,9 +39,9 @@ function setup(configRequest = async () => ({
     elements.set('houseInstallmentDate', new Element());
     elements.set('houseInstallmentAmount', new Element());
     elements.set('houseGraphButton', new Element());
-    elements.get('houseGraphButton').setAttribute('aria-pressed', 'true');
+    elements.get('houseGraphButton').setAttribute('aria-selected', 'true');
     elements.set('houseInstallmentsButton', new Element());
-    elements.get('houseInstallmentsButton').setAttribute('aria-pressed', 'false');
+    elements.get('houseInstallmentsButton').setAttribute('aria-selected', 'false');
     elements.set('houseHistory', new Element());
     elements.get('houseHistory').hidden = false;
     elements.set('houseTableView', new Element());
@@ -233,8 +233,8 @@ test('updates monthly history for saves, value changes and resets', async () => 
     await vm.runInContext('openHouse()', context);
     const graph = elements.get('houseGraphButton');
     const installments = elements.get('houseInstallmentsButton');
-    assert.equal(graph['aria-pressed'], 'true');
-    assert.equal(installments['aria-pressed'], 'false');
+    assert.equal(graph['aria-selected'], 'true');
+    assert.equal(installments['aria-selected'], 'false');
     assert.equal(elements.get('houseHistory').hidden, false);
     assert.equal(elements.get('houseTableView').hidden, true);
     assert.equal(elements.get('houseAddInstallment').hidden, true);
@@ -262,8 +262,9 @@ test('updates monthly history for saves, value changes and resets', async () => 
 
     installments.listeners.click();
     assert.equal(chart.destroyed, true);
-    assert.equal(graph['aria-pressed'], 'false');
-    assert.equal(installments['aria-pressed'], 'true');
+    assert.equal(graph['aria-selected'], 'false');
+    assert.equal(installments['aria-selected'], 'true');
+    assert.equal(elements.get('houseSectionTitle').textContent, 'Installments');
     installments.listeners.click();
     assert.equal(elements.get('houseTableView').hidden, false);
     assert.equal(elements.get('houseAddInstallment').hidden, false);
@@ -293,8 +294,9 @@ test('updates monthly history for saves, value changes and resets', async () => 
     assert.equal(chart.data.datasets[0].data.at(-1), 1850000);
     vm.runInContext('clearHouse()', context);
     assert.equal(chart.destroyed, true);
-    assert.equal(graph['aria-pressed'], 'true');
-    assert.equal(installments['aria-pressed'], 'false');
+    assert.equal(graph['aria-selected'], 'true');
+    assert.equal(installments['aria-selected'], 'false');
+    assert.equal(elements.get('houseSectionTitle').textContent, 'Overview');
     assert.equal(elements.get('houseHistory').hidden, false);
     assert.equal(elements.get('houseTableView').hidden, true);
     assert.equal(elements.get('houseAddInstallment').hidden, true);

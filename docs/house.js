@@ -191,8 +191,12 @@ function clearHouseHistory(message) {
 }
 
 function updateHouseView() {
-    document.getElementById('houseGraphButton').setAttribute('aria-pressed', String(houseHistoryVisible));
-    document.getElementById('houseInstallmentsButton').setAttribute('aria-pressed', String(!houseHistoryVisible));
+    for (const [id, selected] of [['houseGraphButton', houseHistoryVisible], ['houseInstallmentsButton', !houseHistoryVisible]]) {
+        const button = document.getElementById(id);
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-selected', String(selected));
+    }
+    document.getElementById('houseSectionTitle').textContent = houseHistoryVisible ? 'Overview' : 'Installments';
     document.getElementById('houseHistory').hidden = !houseHistoryVisible;
     document.getElementById('houseTableView').hidden = houseHistoryVisible;
     document.getElementById('houseAddInstallment').hidden = houseHistoryVisible;
