@@ -1,4 +1,4 @@
-﻿const CACHE = 'finances-shell-v10';
+﻿const CACHE = 'finances-shell-v11';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'house.js', 'investments.js',
     'investment-math.js', 'date-utils.js', 'supabase-config.js', 'manifest.webmanifest',
     'icons/home-finances-logo.svg'];

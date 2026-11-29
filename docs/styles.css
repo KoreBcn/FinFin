@@ -410,7 +410,9 @@ main {
 .monthly-view-table th:nth-child(6) { width: 6rem; }
 .monthly-view-table th:nth-child(7) { width: 5rem; }
 .monthly-view-table td:last-child { padding-inline: 0.35rem; }
-.monthly-view-table .tx-amount-input { width: 100%; min-width: 0; }
+.monthly-view-table .tx-amount-input { width: 100%; min-width: 0; appearance: textfield; -moz-appearance: textfield; }
+.monthly-view-table .tx-amount-input::-webkit-inner-spin-button,
+.monthly-view-table .tx-amount-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .monthly-view-table thead { z-index: 2; }
 #monthlyReviewKpi.active {
     border-color: #f59e0b;
