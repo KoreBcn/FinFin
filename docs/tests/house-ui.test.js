@@ -264,7 +264,6 @@ test('updates monthly history for saves, value changes and resets', async () => 
     assert.equal(chart.destroyed, true);
     assert.equal(graph['aria-selected'], 'false');
     assert.equal(installments['aria-selected'], 'true');
-    assert.equal(elements.get('houseSectionTitle').textContent, 'Installments');
     installments.listeners.click();
     assert.equal(elements.get('houseTableView').hidden, false);
     assert.equal(elements.get('houseAddInstallment').hidden, false);
@@ -296,7 +295,6 @@ test('updates monthly history for saves, value changes and resets', async () => 
     assert.equal(chart.destroyed, true);
     assert.equal(graph['aria-selected'], 'true');
     assert.equal(installments['aria-selected'], 'false');
-    assert.equal(elements.get('houseSectionTitle').textContent, 'Overview');
     assert.equal(elements.get('houseHistory').hidden, false);
     assert.equal(elements.get('houseTableView').hidden, true);
     assert.equal(elements.get('houseAddInstallment').hidden, true);

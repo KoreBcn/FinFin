@@ -445,10 +445,6 @@ function renderInvestments() {
         if (key === investmentSort.key) header.setAttribute('aria-sort', investmentSort.ascending ? 'ascending' : 'descending');
         else header.removeAttribute('aria-sort');
     });
-    document.getElementById('investmentSortField').value = investmentSort.key;
-    const direction = document.getElementById('investmentSortDirection');
-    direction.disabled = !investmentSort.key;
-    direction.textContent = investmentSort.ascending ? 'Ascending ↑' : 'Descending ↓';
     const search = portfolioSearchTerm();
     rows.filter(row => matchesPortfolioSearch(row.p, search)).forEach(({ p, index, quote, crowdlending, value, pnl, portfolioPercent, returnPercent }) => {
         const tr = document.createElement('tr');
@@ -986,14 +982,6 @@ document.getElementById('investmentPnlRetry').addEventListener('click', async ()
     await openInvestments();
     if (investmentLoaded) renderInvestmentPnlDialog();
 });
-document.getElementById('investmentSortField').addEventListener('change', event => {
-    investmentSort = { key: event.currentTarget.value, ascending: true };
-    renderInvestments();
-});
-document.getElementById('investmentSortDirection').addEventListener('click', () => {
-    if (investmentSort.key) sortInvestments(investmentSort.key);
-});
-
 async function saveInvestmentValue(position, value, generation, quote = null) {
     const item = investmentItems.find(entry => entry.id === position.id);
     const fields = {};

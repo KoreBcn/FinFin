@@ -75,6 +75,16 @@ test('switches Home subtabs and preserves the selected subtab after visiting Inv
     assert.equal(vm.runInContext('highlightsRendered', context), 1);
 });
 
+test('keeps the mobile account selection in sync with account scope changes', () => {
+    const { context, elements } = setup();
+    vm.runInContext("renderMonthlyView = () => {}; setMonthlyScope('joint')", context);
+    assert.equal(elements.get('monthlyScopeSelect').value, 'joint');
+    assert.equal(elements.get('monthlyScopeJoint').attributes['aria-pressed'], 'true');
+    vm.runInContext("setMonthlyScope('all')", context);
+    assert.equal(elements.get('monthlyScopeSelect').value, 'all');
+    assert.equal(elements.get('monthlyScopeAll').attributes['aria-pressed'], 'true');
+});
+
 test('opens Monthly view for Anna first and preserves Home selection across main tabs', () => {
     const { context, elements } = setup();
     vm.runInContext(`

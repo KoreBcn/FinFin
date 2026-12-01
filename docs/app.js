@@ -1801,6 +1801,7 @@ function setMonthlyScope(scope, render = true) {
     if (!['all', 'anna', 'carlos', 'joint'].includes(scope)) return;
     monthlyViewScope = scope;
     monthlyViewPage = 1;
+    document.getElementById('monthlyScopeSelect').value = scope;
     ['all', 'anna', 'carlos', 'joint'].forEach(name => {
         const active = name === scope;
         const button = document.getElementById(

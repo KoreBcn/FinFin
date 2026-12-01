@@ -196,7 +196,6 @@ function updateHouseView() {
         button.classList.toggle('active', selected);
         button.setAttribute('aria-selected', String(selected));
     }
-    document.getElementById('houseSectionTitle').textContent = houseHistoryVisible ? 'Overview' : 'Installments';
     document.getElementById('houseHistory').hidden = !houseHistoryVisible;
     document.getElementById('houseTableView').hidden = houseHistoryVisible;
     document.getElementById('houseAddInstallment').hidden = houseHistoryVisible;

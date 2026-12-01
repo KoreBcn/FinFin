@@ -358,6 +358,7 @@ main {
 .home-subtab-bar .transaction-insert-date { color: #dbeafe; }
 .kpi-section.monthly-view-kpis { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; width: 100%; }
 .kpi-section.monthly-view-kpis .kpi-card { flex: 1 1 15rem; width: auto; min-width: 0; padding: 0.75rem 1rem; text-align: left; }
+.monthly-account-select { display: none; }
 .monthly-view-panel {
     overflow: hidden; display: flex; flex-direction: column;
     background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius);
@@ -569,7 +570,6 @@ table.investment-table th button:focus-visible { outline: 2px solid var(--primar
 table.investment-table th button span::after { content: ' ↕'; }
 table.investment-table th[aria-sort="ascending"] button span::after { content: ' ↑'; }
 table.investment-table th[aria-sort="descending"] button span::after { content: ' ↓'; }
-.investment-sort-controls { display: none; }
 table.tx-table.investment-table tbody td { padding: 0.25rem 0.35rem; overflow-wrap: anywhere; }
 table.tx-table.investment-table tbody td:first-child { position: relative; }
 .investment-table small { display: block; color: var(--text-light); margin-top: 0.2rem; }
@@ -659,20 +659,21 @@ table.tx-table.investment-table tbody td.investment-portfolio-heat {
         gap: 0.35rem;
         padding: 0;
     }
-    .monthly-view-kpis .toggle-group { width: auto; }
-    .monthly-view-kpis .toggle-btn {
-        flex: 0 0 auto;
-        padding-inline: 0.45rem;
+    .kpi-section.monthly-view-kpis { flex-wrap: nowrap; gap: 0.5rem; }
+    .kpi-section.monthly-view-kpis .kpi-card { flex: 1 1 auto; padding: 0.75rem 0.6rem; }
+    .monthly-review-transactions, .monthly-view-kpis .monthly-account-buttons { display: none; }
+    .monthly-account-select {
+        display: block; min-width: 0; max-width: 45%; padding: 0.5rem;
+        border: 1px solid var(--border); border-radius: var(--radius-sm);
+        background: var(--input-bg); color: var(--text); font: inherit;
     }
     .investments-card { padding: 0.85rem; }
     .investment-pnl-table-wrap .analytics-table { min-width: 460px; }
-    .investment-sort-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.6rem 0; font-size: 0.8rem; }
-    .investment-sort-controls select, .investment-sort-controls button {
-        background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
-        border-radius: var(--radius-sm); padding: 0.35rem; font: inherit;
-    }
     .tx-table-wrap.investment-table-wrap { overflow-x: auto; }
-    .tx-table-wrap.investment-table-wrap table.investment-table { min-width: 1040px; }
+    .tx-table-wrap.investment-table-wrap table.investment-table { min-width: 950px; }
+    .investment-table .investment-col-type,
+    .investment-table th:nth-child(2),
+    .investment-table td:nth-child(2) { display: none; }
     .investment-performance-popup { left: 0; right: auto; }
 }
 
@@ -1649,7 +1650,7 @@ body.is-authenticated .auth-gate { display: none; }
     .header-content {
         position: relative;
         display: grid;
-        grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) auto auto;
         grid-template-areas: "logo account nav";
         gap: 0.5rem;
         padding: 0.75rem 1rem;
@@ -1660,7 +1661,7 @@ body.is-authenticated .auth-gate { display: none; }
         position: static;
         justify-self: end;
     }
-    .account-controls { margin-left: 0; justify-self: start; }
+    .account-controls { margin-left: 0; justify-self: end; }
     .signed-in-email { display: none; }
     .sign-out-btn { min-height: 36px; }
     .mobile-menu-btn { display: flex !important; }

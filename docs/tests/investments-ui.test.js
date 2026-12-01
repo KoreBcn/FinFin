@@ -706,28 +706,6 @@ test('sorts each portfolio column using its underlying values and keeps missing 
     assert.deepEqual(order(), ['Alpha', 'Zebra', 'Beta', 'Delta']);
 });
 
-test('mobile sorting controls select, reverse, and reset the order', async () => {
-    const { context, elements, database } = setupPortfolio();
-    database.items.push({ id: 'item-2', ticker: 'AAPL', platform: 'Broker', name: 'Alpha',
-        type: 'Shares', is_closed: false, is_in_scope: true, current_value_dkk: null });
-    await vm.runInContext('openInvestments()', context);
-    const field = elements.get('investmentSortField');
-    const direction = elements.get('investmentSortDirection');
-    const order = () => elements.get('investmentTableBody').children.map(row =>
-        find(row, e => e.dataset.label === 'Name / ticker').children[0].children[0].textContent);
-    field.value = 'name';
-    field.listeners.change({ currentTarget: field });
-    assert.deepEqual(order(), ['Alpha', 'Example']);
-    assert.equal(direction.disabled, false);
-    direction.listeners.click();
-    assert.deepEqual(order(), ['Example', 'Alpha']);
-    assert.match(direction.textContent, /Descending/);
-    field.value = '';
-    field.listeners.change({ currentTarget: field });
-    assert.deepEqual(order(), ['Example', 'Alpha']);
-    assert.equal(direction.disabled, true);
-});
-
 test('distinguishes no valuations from zero values and negative PnL', async () => {
     const { context, elements, database } = setupPortfolio();
     database.items[0].current_value_dkk = null;
