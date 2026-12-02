@@ -187,6 +187,37 @@ same scale. Refunds reduce that total. Hover over a month to see its
 contributing entries; use **Installments** to view the table and **Overview** to return to the chart.
 The house diagram remains visible in both subtabs.
 
+**Simulator** is an independent, temporary scenario planner; it does not read or
+change saved mortgage data. Its starting values are examples. Adjust the property,
+loan terms, rent, annual home-price change and assumed interest
+tax benefit for a scenario. Use **Financing**, **Inflation & Benefits**, and **Extra payments**
+to switch between inputs; values in all sections remain part of the forecast.
+The loan amount is the house price plus purchase
+expenses, before the down payment. It splits borrowing
+between a boliglån capped at 80% of the house price and a bank loan, applies
+fixed rates as monthly interest and amortizes the boliglån after the interest-only
+period. Bank term and interest-only period cannot exceed the boliglån term; a
+full-term interest-only boliglån leaves its principal outstanding. The forecast treats ÅOP as an
+interest rate, estimates the tax benefit as a percentage of all interest, and
+uses linear rather than compounded property growth. Equity is estimated property
+value minus outstanding debt, excluding expenses from the property value. The
+equity percentage is equity divided by that month's forecast property value;
+inputs that result in zero or negative property value are rejected. The chart separates interest and principal for each
+loan and shows the estimated tax benefit below zero, without reducing the loan
+payment bars or the total-interest summary. Optional one-time extra payments
+are applied to the selected loans after their regular payments in each chosen month;
+subsequent payments are recalculated over the remaining original term. During
+the interest-only period, the lower boliglån balance is amortized after that period.
+Extra payments are not shown as chart bars, but their effects on loan payments and
+equity are included. Payments in the same month and loan are combined; sums exceeding
+the loan's remaining balance or dates outside the forecast are rejected. Early-repayment fees
+are not modeled. A 150,000 DKK bank-loan payment in June 2026 is included by default;
+add or remove payments as needed. The forecast starts in February 2026;
+rent increases by 2% each February from 2027. Running costs are excluded.
+This is illustrative, not financial advice; real loans, fees and tax relief can
+differ. Reset restores example inputs;
+inputs also reset on sign-out or reload.
+
 ## 3. Run server 
 
 cd C:\Users\CMIQ\repositories\home_fin\;

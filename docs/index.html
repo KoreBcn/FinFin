@@ -12,7 +12,7 @@
     <link rel="alternate icon" href="icons/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <title>MollerupFin</title>
-    <link rel="stylesheet" href="styles.css?v=76">
+    <link rel="stylesheet" href="styles.css?v=87">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 </head>
@@ -607,8 +607,10 @@
                     aria-controls="houseHistory" aria-selected="true">Overview</button>
                 <button id="houseInstallmentsButton" class="investment-subtab" type="button" role="tab"
                     aria-controls="houseTableView" aria-selected="false">Installments</button>
+                <button id="houseSimulatorButton" class="investment-subtab" type="button" role="tab"
+                    aria-controls="houseSimulator" aria-selected="false">Simulator</button>
             </div>
-            <div class="house-layout">
+            <div id="houseLayout" class="house-layout">
             <div class="house-panel house-installments-panel">
                 <div class="house-panel-heading">
                     <div class="portfolio-heading-actions">
@@ -693,6 +695,63 @@
                 <p class="house-note">Equity includes principal payments, manual adjustments and the change in house value. Bank interest transactions are excluded. Debt is the house value minus equity; this is an estimate, not the actual mortgage balance.</p>
             </div>
             </div>
+            <section id="houseSimulator" class="simulator" role="tabpanel" aria-labelledby="houseSimulatorButton" hidden>
+                <div class="simulator-layout">
+                    <form id="simulatorForm" class="simulator-inputs" novalidate>
+                        <div class="simulator-tabbar">
+                            <div class="investment-subtabs simulator-tabs" role="tablist" aria-label="Simulator parameters">
+                                <button id="simulatorFinancingTab" class="investment-subtab active" type="button" role="tab" aria-controls="simulatorFinancingPanel" aria-selected="true">Financing</button>
+                                <button id="simulatorRentTab" class="investment-subtab" type="button" role="tab" aria-controls="simulatorRentPanel" aria-selected="false" tabindex="-1">Inflation &amp; Benefits</button>
+                                <button id="simulatorPaymentsTab" class="investment-subtab" type="button" role="tab" aria-controls="simulatorPaymentsPanel" aria-selected="false" tabindex="-1">Extra payments</button>
+                            </div>
+                            <button id="simulatorAddPayment" class="btn-secondary simulator-payment-button simulator-add-payment" type="button" aria-label="Add extra payment" title="Add extra payment" hidden>+</button>
+                        </div>
+                        <fieldset id="simulatorFinancingPanel" role="tabpanel" aria-labelledby="simulatorFinancingTab"><div class="simulator-fields">
+                            <label>House price <span>DKK</span><input name="housePrice" type="number" min="1" max="1000000000" step="any" value="6100000" required></label>
+                            <label>Purchase expenses <span>DKK</span><input name="purchaseExpenses" type="number" min="0" max="1000000000" step="any" value="45000" required></label>
+                            <label>Down payment <span>DKK</span><input name="downPayment" type="number" min="0" max="1000000000" step="any" value="800000" required></label>
+                            <label>Boliglån ÅOP <span>% / year</span><input name="mortgageRate" type="number" min="0" max="100" step="any" value="3.6" required></label>
+                            <label>Bank loan ÅOP <span>% / year</span><input name="bankRate" type="number" min="0" max="100" step="any" value="4.1" required></label>
+                            <label>Boliglån term <span>years</span><input name="years" type="number" min="1" max="50" step="1" value="30" required></label>
+                            <label>Bank loan term <span>years</span><input name="bankYears" type="number" min="1" max="50" step="1" value="10" required></label>
+                            <label>Interest-only period <span>years</span><input name="interestOnlyYears" type="number" min="0" max="50" step="1" value="10" required></label>
+                        </div></fieldset>
+                        <fieldset id="simulatorRentPanel" role="tabpanel" aria-labelledby="simulatorRentTab" hidden><div class="simulator-fields">
+                            <label>Home price change <span>% / year</span><input name="growth" type="number" min="-100" max="100" step="any" value="2" required></label>
+                            <label>Current rent <span>DKK / month</span><input name="rent" type="number" min="0" max="1000000000" step="any" value="13000" required></label>
+                            <label>Interest tax benefit <span>% of interest</span><input name="taxBenefit" type="number" min="0" max="100" step="any" value="26" required></label>
+                        </div></fieldset>
+                        <fieldset id="simulatorPaymentsPanel" role="tabpanel" aria-labelledby="simulatorPaymentsTab" hidden>
+                            <div class="simulator-payments">
+                                <table class="simulator-payments-table">
+                                    <thead><tr><th scope="col">Amount (DKK)</th><th scope="col">Payment month</th><th scope="col">Apply to</th><th scope="col" aria-label="Remove payment"></th></tr></thead>
+                                    <tbody id="simulatorPayments"></tbody>
+                                </table>
+                            </div>
+                            <p class="house-note">Zero disables a payment. One-time payments are applied after the regular payment; remaining installments are recalculated over the original term.</p>
+                        </fieldset>
+                        <p id="simulatorError" class="simulator-error" role="status" aria-live="polite"></p>
+                    </form>
+                    <template id="simulatorPaymentTemplate">
+                        <tr class="simulator-payment">
+                            <td><input data-field="amount" type="number" min="0" max="2000000000" step="any" value="0" aria-label="Amount in DKK; 0 disables payment" required></td>
+                            <td><input data-field="month" type="month" min="2026-02" max="2076-01" value="2026-02" aria-label="Payment month"></td>
+                            <td><select data-field="loan" aria-label="Apply to loan"><option value="bank">Bank loan</option><option value="mortgage">Boliglån</option></select></td>
+                            <td><button class="btn-secondary simulator-payment-button simulator-remove-payment" type="button" aria-label="Remove extra payment" title="Remove extra payment">&times;</button></td>
+                        </tr>
+                    </template>
+                    <div id="simulatorSummary" class="simulator-kpis">
+                        <article><span>Initial borrowing</span><strong id="simLoan"></strong><small id="simLoans"></small></article>
+                        <article><span>Total interest</span><strong id="simInterest"></strong><small>Before tax benefit, across the forecast period</small></article>
+                    </div>
+                    <div id="simulatorResults" class="simulator-results">
+                        <div class="simulator-card simulator-forecast"><div class="simulator-section-heading"><div><h3>Monthly mortgage forecast</h3><p>Starting February 2026. Loan payments are before tax benefit, shown separately below zero; rent rises 2% annually. Equity amount and percentage use the right axes.</p></div></div>
+                            <p id="simulatorChartStatus" class="house-note" role="status"></p>
+                            <div class="simulator-chart"><canvas id="simulatorChart" role="img" aria-label="Monthly loan interest and principal by loan, tax benefit, rent, estimated equity and equity percentage"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
         </section>
 </main>
 
@@ -708,7 +767,8 @@
 <script src="date-utils.js?v=1"></script>
 <script src="investment-math.js?v=1"></script>
 <script src="investments.js?v=37"></script>
-<script src="house.js?v=20"></script>
+<script src="mortgage-simulator.js?v=11"></script>
+<script src="house.js?v=21"></script>
 <script src="app.js?v=37"></script>
     <script>
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

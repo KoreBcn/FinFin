@@ -122,6 +122,7 @@ function setup(configRequest = async () => ({
     }
     const context = vm.createContext({
         document, supabaseClient, activeAuthUserId: 'test', Chart, ResizeObserver, charts: {}, openInvestments() {}, renderPortfolioTransactions() {}, portfolioTransactionsVisible: false,
+        MortgageSimulatorUI: { render() {}, reset() {} },
         chartGridColor: () => '#e2e8f0',
         rawData: [{ Comments: 'reference', PlannedReal: 'Real', Amount: -50000, Date: '2026-01-01', DateSortKey: 20260101 }],
         investmentFormat: (value, decimals = 2) => value.toLocaleString('en-GB', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
@@ -130,6 +131,22 @@ function setup(configRequest = async () => ({
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'house.js'), 'utf8'), context);
     return { context, elements, database, resizeObserver };
 }
+
+test('switches between simulator and the existing mortgage views', () => {
+    const { context, elements } = setup();
+    let renders = 0;
+    context.MortgageSimulatorUI.render = () => { renders++; };
+    elements.get('houseSimulatorButton').listeners.click();
+    assert.equal(renders, 1);
+    assert.equal(elements.get('houseSimulator').hidden, false);
+    assert.equal(elements.get('houseLayout').hidden, true);
+    assert.equal(elements.get('houseSimulatorButton')['aria-selected'], 'true');
+    elements.get('houseInstallmentsButton').listeners.click();
+    assert.equal(elements.get('houseSimulator').hidden, true);
+    assert.equal(elements.get('houseLayout').hidden, false);
+    assert.equal(elements.get('houseTableView').hidden, false);
+    assert.equal(elements.get('houseInstallmentsButton')['aria-selected'], 'true');
+});
 
 test('tracks the house illustration width for the compact chart layout', () => {
     const { elements, resizeObserver } = setup(async () => {});

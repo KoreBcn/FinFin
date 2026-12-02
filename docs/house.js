@@ -120,6 +120,7 @@ let houseEntriesError = '';
 let houseSaving = false;
 let housePage = 1;
 let houseHistoryVisible = true;
+let houseSimulatorVisible = false;
 let houseHistoryDatasetVisibility = [true, true, false];
 
 function switchInvestmentSubtab(tab) {
@@ -148,7 +149,9 @@ function clearHouse() {
     houseSaving = false;
     housePage = 1;
     houseHistoryVisible = true;
+    houseSimulatorVisible = false;
     updateHouseView();
+    if (globalThis.MortgageSimulatorUI) globalThis.MortgageSimulatorUI.reset();
     const dialog = document.getElementById('houseInstallmentDialog');
     if (dialog.open) dialog.close();
     document.getElementById('houseValue').value = investmentFormat(HOUSE_DEFAULT_VALUE, 0);
@@ -191,7 +194,7 @@ function clearHouseHistory(message) {
 }
 
 function updateHouseView() {
-    for (const [id, selected] of [['houseGraphButton', houseHistoryVisible], ['houseInstallmentsButton', !houseHistoryVisible]]) {
+    for (const [id, selected] of [['houseGraphButton', !houseSimulatorVisible && houseHistoryVisible], ['houseInstallmentsButton', !houseSimulatorVisible && !houseHistoryVisible], ['houseSimulatorButton', houseSimulatorVisible]]) {
         const button = document.getElementById(id);
         button.classList.toggle('active', selected);
         button.setAttribute('aria-selected', String(selected));
@@ -199,6 +202,8 @@ function updateHouseView() {
     document.getElementById('houseHistory').hidden = !houseHistoryVisible;
     document.getElementById('houseTableView').hidden = houseHistoryVisible;
     document.getElementById('houseAddInstallment').hidden = houseHistoryVisible;
+    document.getElementById('houseLayout').hidden = houseSimulatorVisible;
+    document.getElementById('houseSimulator').hidden = !houseSimulatorVisible;
 }
 
 function renderHouseHistory(entries, interestEntries, value, mortgage) {
@@ -489,7 +494,7 @@ function renderHouse() {
     }
     document.getElementById('houseDebt').textContent = investmentFormat(result.debt, 0);
     document.getElementById('houseEquity').textContent = investmentFormat(result.equity, 0);
-    if (houseHistoryVisible) renderHouseHistory(equityEntries, interestEntries, value, mortgage);
+    if (houseHistoryVisible && !houseSimulatorVisible) renderHouseHistory(equityEntries, interestEntries, value, mortgage);
     debtLabel.textContent = `${investmentFormat(debtPercent)}%`;
     equityLabel.textContent = `${investmentFormat(equityPercent)}%`;
     debtLabel.setAttribute('y', String(Math.max(80, result.fillTop / 2)));
@@ -512,13 +517,21 @@ if (typeof document !== 'undefined') {
     }).observe(houseDiagram);
     for (const [id, visible] of [['houseGraphButton', true], ['houseInstallmentsButton', false]]) {
         document.getElementById(id).addEventListener('click', () => {
-            if (houseHistoryVisible === visible) return;
+            if (!houseSimulatorVisible && houseHistoryVisible === visible) return;
+            houseSimulatorVisible = false;
             houseHistoryVisible = visible;
             updateHouseView();
             if (!houseHistoryVisible) clearHouseHistory('');
             renderHouse();
         });
     }
+    document.getElementById('houseSimulatorButton').addEventListener('click', () => {
+        if (houseSimulatorVisible) return;
+        houseSimulatorVisible = true;
+        updateHouseView();
+        clearHouseHistory('');
+        globalThis.MortgageSimulatorUI.render();
+    });
     document.getElementById('houseRetryConfig').addEventListener('click', openHouse);
     const houseValueInput = document.getElementById('houseValue');
     houseValueInput.addEventListener('focus', () => {

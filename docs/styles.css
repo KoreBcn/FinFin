@@ -422,6 +422,46 @@ main {
 #investmentPortfolio[hidden], #investmentHouse[hidden] { display: none; }
 .mortgage-view { display: flex; flex-direction: column; gap: 0.75rem; }
 .house-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.8fr); gap: 0.75rem; }
+.house-layout[hidden], .simulator[hidden], .simulator-results[hidden], .simulator-kpis[hidden] { display: none; }
+.simulator { display: flex; flex-direction: column; gap: 1rem; }
+.simulator-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 0.3fr); gap: 1rem; align-items: stretch; }
+.simulator-inputs, .simulator-card, .simulator-kpis article { min-width: 0; padding: 1.15rem; background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.simulator-section-heading { display: flex; align-items: start; justify-content: space-between; gap: 0.75rem; }
+.simulator h3 { margin: 0; font-size: 1rem; }
+.simulator-section-heading p { margin: 0.3rem 0 0; color: var(--text-light); font-size: 0.78rem; }
+.simulator-tabbar { display: flex; align-items: center; min-width: 0; padding: 0.2rem; background: var(--input-bg); border: 1px solid var(--border); border-radius: 999px; }
+.simulator-tabs { flex: 1; min-width: 0; overflow-x: auto; background: transparent; border: 0; }
+.simulator-tabs .investment-subtab { flex-shrink: 0; padding: 0.5rem 0.7rem; border: 0; border-radius: 999px; color: var(--text-light); font-size: 0.8rem; white-space: nowrap; }
+.simulator-tabs .investment-subtab:hover { color: var(--text); }
+.simulator-tabs .investment-subtab.active { color: white; background: var(--primary); box-shadow: 0 2px 8px rgba(37,99,235,0.4); }
+.simulator-tabs .investment-subtab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.simulator-inputs fieldset { border: 0; padding: 0; margin: 1rem 0 0; min-width: 0; }
+.simulator-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; }
+@media (min-width: 1101px) { #simulatorFinancingPanel .simulator-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.simulator-fields label { min-width: 0; color: var(--text); font-size: 0.76rem; font-weight: 600; }
+.simulator-fields label span { display: block; margin-top: 0.15rem; color: var(--text-light); font-size: 0.68rem; font-weight: 400; }
+.simulator-fields input, .simulator-fields select, .simulator-payment input, .simulator-payment select { display: block; width: 100%; min-width: 0; padding: 0.55rem; font: inherit; color: var(--text); background: var(--input-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.simulator-fields input, .simulator-fields select { margin-top: 0.35rem; }
+.simulator-fields input:focus-visible, .simulator-fields select:focus-visible, .simulator-payment input:focus-visible, .simulator-payment select:focus-visible { outline: 2px solid #328f9b; outline-offset: 1px; }
+.btn-secondary.simulator-payment-button { width: 2rem; height: 2rem; padding: 0; font-size: 1.2rem; line-height: 1; }
+.simulator-add-payment { flex: 0 0 auto; margin: 0 0.35rem; }
+.simulator-payments { max-height: 13rem; overflow: auto; }
+.simulator-payments-table { width: 100%; min-width: 400px; table-layout: fixed; border-collapse: collapse; font-size: 0.76rem; }
+.simulator-payments-table th { padding: 0 0.4rem 0.35rem; text-align: left; color: var(--text-light); font-weight: 600; }
+.simulator-payments-table th:last-child { width: 2.8rem; }
+.simulator-payments-table td { padding: 0.2rem 0.4rem; }
+.simulator-results { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0.85rem; min-width: 0; }
+.simulator-kpis { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, 1fr); gap: 0.75rem; }
+.simulator-kpis article { display: flex; flex-direction: column; gap: 0.4rem; border-top: 3px solid #328f9b; }
+.simulator-kpis span, .simulator-kpis small { color: var(--text-light); font-size: 0.75rem; }
+.simulator-kpis strong { font-size: clamp(1.05rem, 2vw, 1.45rem); overflow-wrap: anywhere; }
+.simulator-forecast { display: flex; flex: 1; flex-direction: column; }
+.simulator-chart { position: relative; height: clamp(280px, calc(100dvh - 510px), 480px); margin-top: 1rem; }
+.simulator-error { color: var(--danger); font-size: 0.85rem; }
+.simulator-error:empty { display: none; }
+@media (max-width: 1100px) { .simulator-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .simulator-layout { grid-template-columns: minmax(0, 1fr); } .simulator-kpis { grid-template-rows: auto; } }
+@media (max-width: 500px) { .simulator-kpis { grid-template-columns: minmax(0, 1fr); } .simulator-chart { height: 320px; } }
 .house-panel { min-width: 0; padding: 1.25rem; background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); }
 .house-panel h2 { font-size: 1.2rem; }
 .house-installments-panel { display: flex; flex-direction: column; }
