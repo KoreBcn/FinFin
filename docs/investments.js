@@ -748,24 +748,99 @@ document.getElementById('portfolioTransactionNext').addEventListener('click', ()
     portfolioTransactionPage++;
     renderPortfolioTransactions();
 });
-function openPortfolioTransaction(row = null) {
-    if (!investmentLoaded || investmentBusy || investmentItemSaving || portfolioTransactionSaving || !investmentItems.length) return;
-    const form = document.getElementById('portfolioTransactionForm');
-    form.reset();
+function fillPortfolioTransactionItems() {
     const select = document.getElementById('portfolioTransactionItem');
+    const search = document.getElementById('portfolioTransactionItemSearch').value.trim().toLowerCase();
+    const previous = select.value;
     select.replaceChildren();
-    investmentItems.forEach(item => {
+    investmentItems.filter(item => !search || [item.ticker, item.platform, item.name].some(v => (v || '').toLowerCase().includes(search))).forEach(item => {
         const option = document.createElement('option');
         option.value = item.id;
         option.textContent = `${item.ticker} · ${item.platform} · ${item.name}${item.is_closed ? ' (closed)' : ''}`;
         select.append(option);
     });
+    if (previous && [...select.options].some(o => o.value === previous)) select.value = previous;
+}
+
+let portfolioFxRequest = 0;
+
+function setPortfolioTransactionNewMode(isNew) {
+    document.getElementById('portfolioTransactionCurrencyLabel').hidden = isNew;
+    ['portfolioTransactionLocalCurrency', 'portfolioTransactionTotal'].forEach(id => {
+        document.getElementById(id).readOnly = isNew;
+    });
+}
+
+function portfolioItemLocalCurrency(item) {
+    const market = (item.market_currency || '').toUpperCase();
+    if (/^[A-Z]{3}$/.test(market)) return market;
+    const last = investmentTransactions.find(t => t.portfolio_item_id === item.id && /^[A-Za-z]{3}$/.test(t.local_currency || ''));
+    return last ? last.local_currency.toUpperCase() : 'DKK';
+}
+
+function updatePortfolioTransactionTotal() {
+    if (portfolioTransactionEditing) return;
+    const total = document.getElementById('portfolioTransactionTotal');
+    try {
+        const local = InvestmentMath.number(document.getElementById('portfolioTransactionLocalValue').value, 'local value', 'entry');
+        const rate = InvestmentMath.number(document.getElementById('portfolioTransactionRate').value, 'exchange rate', 'entry');
+        total.value = document.getElementById('portfolioTransactionLocalValue').value.trim() && rate
+            ? String(Math.round(local * rate * 100) / 100) : '';
+    } catch {
+        total.value = '';
+    }
+}
+
+async function onPortfolioTransactionItemChange() {
+    if (portfolioTransactionEditing) return;
+    const item = investmentItems.find(i => i.id === document.getElementById('portfolioTransactionItem').value);
+    const currency = item ? portfolioItemLocalCurrency(item) : '';
+    document.getElementById('portfolioTransactionCurrency').value = 'DKK';
+    document.getElementById('portfolioTransactionLocalCurrency').value = currency;
+    const rate = document.getElementById('portfolioTransactionRate');
+    const status = document.getElementById('portfolioTransactionFormStatus');
+    const request = ++portfolioFxRequest;
+    status.textContent = '';
+    if (!currency) return;
+    if (currency === 'DKK') {
+        rate.value = '1';
+        updatePortfolioTransactionTotal();
+        return;
+    }
+    rate.value = '';
+    updatePortfolioTransactionTotal();
+    try {
+        const data = await investmentRequest('exchange_rate', { symbol: `${currency}/DKK` });
+        if (request !== portfolioFxRequest || portfolioTransactionEditing) return;
+        if (!(Number(data.rate) > 0)) throw new Error('Invalid exchange rate response.');
+        rate.value = String(Math.round(Number(data.rate) * 1e6) / 1e6);
+    } catch (error) {
+        if (request === portfolioFxRequest) status.textContent = `Unable to load ${currency}/DKK rate; enter it manually.`;
+    }
+    if (request === portfolioFxRequest) updatePortfolioTransactionTotal();
+}
+document.getElementById('portfolioTransactionItem').addEventListener('change', onPortfolioTransactionItemChange);
+document.getElementById('portfolioTransactionItemSearch').addEventListener('input', () => {
+    fillPortfolioTransactionItems();
+    onPortfolioTransactionItemChange();
+});
+['portfolioTransactionLocalValue', 'portfolioTransactionRate'].forEach(id =>
+    document.getElementById(id).addEventListener('input', updatePortfolioTransactionTotal));
+
+function openPortfolioTransaction(row = null) {
+    if (!investmentLoaded || investmentBusy || investmentItemSaving || portfolioTransactionSaving || !investmentItems.length) return;
+    const form = document.getElementById('portfolioTransactionForm');
+    form.reset();
+    document.getElementById('portfolioTransactionItemSearch').value = '';
+    fillPortfolioTransactionItems();
     portfolioTransactionEditing = row ? { id: row.id, revision: row.revision } : null;
     if (row) {
         Object.entries(portfolioTransactionFields).forEach(([field, id]) => {
             document.getElementById(id).value = row[field] || '';
         });
     }
+    setPortfolioTransactionNewMode(!row);
+    if (!row) onPortfolioTransactionItemChange();
     document.getElementById('portfolioTransactionDialogTitle').textContent = row ? 'Edit portfolio transaction' : 'Add portfolio transaction';
     document.getElementById('portfolioTransactionSubmit').textContent = row ? 'Save changes' : 'Add transaction';
     document.getElementById('portfolioTransactionFormStatus').textContent = '';

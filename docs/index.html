@@ -545,19 +545,24 @@
             <dialog id="portfolioTransactionDialog" class="modal house-dialog" aria-labelledby="portfolioTransactionDialogTitle">
                 <div class="modal-header"><h2 id="portfolioTransactionDialogTitle">Add portfolio transaction</h2></div>
                 <form id="portfolioTransactionForm" class="house-form portfolio-transaction-form">
-                    <label>Portfolio item<select id="portfolioTransactionItem" required></select></label>
+                    <label>Portfolio item
+                        <span class="portfolio-search-wrap portfolio-transaction-item-search">
+                            <svg class="portfolio-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+                            <input id="portfolioTransactionItemSearch" class="portfolio-search" type="search" autocomplete="off" aria-label="Search portfolio items">
+                        </span>
+                        <select id="portfolioTransactionItem" required></select></label>
                     <label>Date (YYYY-MM-DD)<input id="portfolioTransactionDate" type="text" placeholder="YYYY-MM-DD" pattern="\d{4}-\d{2}-\d{2}" required></label>
                     <label>Action<input id="portfolioTransactionAction" type="text" list="portfolioTransactionActions" required></label>
                     <datalist id="portfolioTransactionActions"><option value="Buy"><option value="Sell"><option value="Dividend"><option value="Dividend Tax"></datalist>
                     <label>Quantity<input id="portfolioTransactionQuantity" type="text" inputmode="decimal"></label>
                     <label>Price per unit<input id="portfolioTransactionPrice" type="text" inputmode="decimal"></label>
-                    <label>Exchange rate<input id="portfolioTransactionRate" type="text" inputmode="decimal"></label>
-                    <label>Commission<input id="portfolioTransactionCommission" type="text" inputmode="decimal"></label>
-                    <label>Fees DKK<input id="portfolioTransactionFees" type="text" inputmode="decimal"></label>
-                    <label>Currency<input id="portfolioTransactionCurrency" type="text"></label>
-                    <label>Total cost DKK<input id="portfolioTransactionTotal" type="text" inputmode="decimal"></label>
                     <label>Local value<input id="portfolioTransactionLocalValue" type="text" inputmode="decimal"></label>
                     <label>Local currency<input id="portfolioTransactionLocalCurrency" type="text"></label>
+                    <label>Exchange rate to DKK<input id="portfolioTransactionRate" type="text" inputmode="decimal"></label>
+                    <label>Commission<input id="portfolioTransactionCommission" type="text" inputmode="decimal"></label>
+                    <label>Fees DKK<input id="portfolioTransactionFees" type="text" inputmode="decimal"></label>
+                    <label id="portfolioTransactionCurrencyLabel">Currency<input id="portfolioTransactionCurrency" type="text"></label>
+                    <label>Total cost DKK<input id="portfolioTransactionTotal" type="text" inputmode="decimal"></label>
                     <p class="investment-note">Buy and sell quantities must be non-negative. Enter fees and dividend cash flows with their signs; total cost is in DKK. Adding, editing or deleting a buy or sell clears the saved value of a priced item until its next refresh.</p>
                     <p id="portfolioTransactionFormStatus" class="investment-note" role="status" aria-live="polite"></p>
                     <div class="modal-actions">
