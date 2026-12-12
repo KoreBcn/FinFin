@@ -1386,6 +1386,8 @@ function scheduleMonthlyPageSize() {
         const space = window.innerHeight - homeBottom - padding;
         const size = Math.max(1, Math.min(ROWS_PER_PAGE, rows.length + Math.floor(space / rowHeight)));
         if (size === monthlyRowsPerPage) return;
+        // A partial page (e.g. the last one) gives a misleading measurement; never shrink from it.
+        if (size < monthlyRowsPerPage && rows.length < monthlyRowsPerPage) return;
         monthlyViewPage = Math.floor((monthlyViewPage - 1) * monthlyRowsPerPage / size) + 1;
         monthlyRowsPerPage = size;
         renderDrawerTable('monthly');
@@ -1920,6 +1922,18 @@ async function deleteTransaction(row) {
     }
 }
 
+function showDuplicatedRow(row) {
+    const views = activeTab === 'monthly' ? ['monthly', 'drawer'] : ['drawer'];
+    views.forEach(view => {
+        const index = getTransactionEditorState(view).filtered.indexOf(row);
+        if (index === -1) return;
+        const page = Math.floor(index / transactionRowsPerPage(view)) + 1;
+        if (view === 'monthly') monthlyViewPage = page;
+        else drawerPage = page;
+        renderDrawerTable(view);
+    });
+}
+
 async function duplicateTransaction(source) {
     const duplicate = {
         ...source,
@@ -1941,6 +1955,7 @@ async function duplicateTransaction(source) {
         if (activeTab === 'highlights') renderHighlightsTab();
         if (activeTab === 'monthly') renderMonthlyView();
         renderDrawerTable();
+        showDuplicatedRow(newRow);
         showToast('✅ Transaction duplicated', 'success');
     } catch (err) {
         showToast('❌ Duplicate failed: ' + err.message, 'error');
