@@ -1920,6 +1920,18 @@ async function deleteTransaction(row) {
     }
 }
 
+function showDuplicatedRow(row) {
+    const views = activeTab === 'monthly' ? ['monthly', 'drawer'] : ['drawer'];
+    views.forEach(view => {
+        const index = getTransactionEditorState(view).filtered.indexOf(row);
+        if (index === -1) return;
+        const page = Math.floor(index / transactionRowsPerPage(view)) + 1;
+        if (view === 'monthly') monthlyViewPage = page;
+        else drawerPage = page;
+        renderDrawerTable(view);
+    });
+}
+
 async function duplicateTransaction(source) {
     const duplicate = {
         ...source,
@@ -1941,6 +1953,7 @@ async function duplicateTransaction(source) {
         if (activeTab === 'highlights') renderHighlightsTab();
         if (activeTab === 'monthly') renderMonthlyView();
         renderDrawerTable();
+        showDuplicatedRow(newRow);
         showToast('✅ Transaction duplicated', 'success');
     } catch (err) {
         showToast('❌ Duplicate failed: ' + err.message, 'error');
