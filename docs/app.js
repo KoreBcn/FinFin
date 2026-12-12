@@ -1386,6 +1386,8 @@ function scheduleMonthlyPageSize() {
         const space = window.innerHeight - homeBottom - padding;
         const size = Math.max(1, Math.min(ROWS_PER_PAGE, rows.length + Math.floor(space / rowHeight)));
         if (size === monthlyRowsPerPage) return;
+        // A partial page (e.g. the last one) gives a misleading measurement; never shrink from it.
+        if (size < monthlyRowsPerPage && rows.length < monthlyRowsPerPage) return;
         monthlyViewPage = Math.floor((monthlyViewPage - 1) * monthlyRowsPerPage / size) + 1;
         monthlyRowsPerPage = size;
         renderDrawerTable('monthly');
