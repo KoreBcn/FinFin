@@ -89,7 +89,6 @@ test('opens Monthly view for Anna first and preserves Home selection across main
     const { context, elements } = setup();
     vm.runInContext(`
         populateYearFilter = () => {};
-        populateCategoryFilter = () => {};
         applyGlobalFilters = () => {};
         renderDrawerTable = () => {};
         const now = new Date();
@@ -110,7 +109,6 @@ test('chooses Joint then Carlos when eligible and otherwise opens Dashboard', ()
     const { context, elements } = setup();
     vm.runInContext(`
         populateYearFilter = () => {};
-        populateCategoryFilter = () => {};
         applyGlobalFilters = () => {};
         renderDrawerTable = () => {};
         const now = new Date();
@@ -242,18 +240,22 @@ test('Transactions editor includes every year in the selected account scope', ()
     assert.equal(vm.runInContext('getMonthlyViewScopeRows().length', context), 8);
 });
 
-test('category and subcategory heatmap selections update annual KPIs and open a trend popup', () => {
+test('heatmap selections update KPIs and the expense trend opens only on request', () => {
     const { context, elements } = setup();
     vm.runInContext(`
         renderPieChart = () => {};
         renderMonthlyChart = () => {};
-        renderExpensesTrendChart = () => { expenseTrendRenders++; };
+        renderExpensesTrendChart = () => {
+            expenseTrendRenders++;
+            trendRows = getChartData(false, false).filter(row => row.kind === 'expense');
+        };
         let expenseTrendRenders = 0;
+        let trendRows = [];
         globalFilters.years = [2026];
         filteredData = [
             {Year: 2026, Month: 1, Amount: -1200, Type: 'Food', Expense: 'Groceries', kind: 'expense', PlannedReal: 'Real'},
             {Year: 2026, Month: 2, Amount: -600, Type: 'Food', Expense: 'Dining', kind: 'expense', PlannedReal: 'Real'},
-            {Year: 2026, Month: 1, Amount: -240, Type: 'Home', Expense: 'Internet', kind: 'expense', PlannedReal: 'Real'}
+            {Year: 2026, Month: 1, Amount: -240, Type: 'Home', Expense: 'Dining', kind: 'expense', PlannedReal: 'Real'}
         ];
         _monthlyCategories = ['Food'];
         monthlyHeatmapKind = 'expense';
@@ -262,37 +264,98 @@ test('category and subcategory heatmap selections update annual KPIs and open a 
 
     assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(1800)', context));
     assert.equal(elements.get('kpiExpMonthly').textContent, vm.runInContext('formatMoney(150)', context));
-    assert.equal(elements.get('trendModal').classList.contains('open'), true);
-    assert.equal(elements.get('trendModalTitle').textContent, '📈 Monthly Expenses Trend — Food');
+    assert.equal(elements.get('trendModal').classList.contains('open'), false);
     assert.equal(elements.get('transactionDrawer').classList.contains('open'), false);
+    assert.equal(vm.runInContext('expenseTrendRenders', context), 0);
+    vm.runInContext('openExpensesTrendModal()', context);
+    assert.equal(elements.get('trendModalTitle').textContent, '📈 Monthly Expenses Trend — Food');
     assert.equal(vm.runInContext('expenseTrendRenders', context), 1);
+    assert.equal(vm.runInContext('trendRows.length', context), 2);
 
     vm.runInContext(`
+        closeExpensesTrendModal();
         _monthlyCategories = ['Dining'];
         openMonthlyRowDrawer(0);
     `, context);
 
     assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(600)', context));
     assert.equal(elements.get('kpiExpMonthly').textContent, vm.runInContext('formatMoney(50)', context));
-    assert.equal(elements.get('trendModalTitle').textContent, '📈 Monthly Expenses Trend — Dining');
+    assert.equal(elements.get('trendModal').classList.contains('open'), false);
     assert.equal(elements.get('transactionDrawer').classList.contains('open'), false);
     assert.equal(vm.runInContext('chartFilters.typeLevel', context), 'Expense');
+    vm.runInContext('openExpensesTrendModal()', context);
+    assert.equal(elements.get('trendModalTitle').textContent, '📈 Monthly Expenses Trend — Dining');
+    assert.equal(vm.runInContext('trendRows.length', context), 1);
+    assert.equal(vm.runInContext('trendRows[0].Type', context), 'Food');
 });
 
-test('monthly heatmap uses one colour scale for detail and total cells', () => {
+test('monthly expense heatmap scales detail and monthly totals independently', () => {
     const { context, elements } = setup();
     vm.runInContext(`
         filteredData = [
             {Year: 2026, Month: 1, Amount: -10, Type: 'Food', Expense: 'Groceries', kind: 'expense'},
-            {Year: 2026, Month: 1, Amount: -20, Type: 'Home', Expense: 'Rent', kind: 'expense'}
+            {Year: 2026, Month: 1, Amount: -20, Type: 'Home', Expense: 'Rent', kind: 'expense'},
+            {Year: 2026, Month: 2, Amount: -20, Type: 'Food', Expense: 'Groceries', kind: 'expense'},
+            {Year: 2026, Month: 2, Amount: -40, Type: 'Home', Expense: 'Rent', kind: 'expense'}
         ];
         monthlyHeatmapKind = 'expense';
         renderMonthlyChart();
     `, context);
 
     const html = elements.get('monthlyHeatmapContainer').innerHTML;
-    assert.match(html, /heatmap-totals-cell" style="background:rgba\(239,68,68,1\.00\)/);
-    assert.match(html, /background:rgba\(239,68,68,0\.18\)/);
+    assert.match(html, /background:rgba\(37,99,235,0\.45\)/);
+    assert.match(html, /heatmap-totals-cell" style="background:rgba\(37,99,235,0\.18\)[^>]*>30/);
+    assert.match(html, /heatmap-totals-cell" style="background:rgba\(37,99,235,1\.00\)[^>]*>60/);
+    assert.doesNotMatch(html, /rgba\(239,68,68/);
+});
+
+test('income heatmap retains its shared green scale and automatic trend', () => {
+    const { context, elements } = setup();
+    vm.runInContext(`
+        filteredData = [
+            {Year: 2026, Month: 1, Amount: 10, Type: 'Salary', Expense: 'Pay', kind: 'saving'},
+            {Year: 2026, Month: 1, Amount: 20, Type: 'Other', Expense: 'Gift', kind: 'saving'}
+        ];
+        monthlyHeatmapKind = 'saving';
+        renderMonthlyChart();
+    `, context);
+    const html = elements.get('monthlyHeatmapContainer').innerHTML;
+    assert.match(html, /heatmap-totals-cell" style="background:rgba\(16,185,129,1\.00\)/);
+    assert.match(html, /background:rgba\(16,185,129,0\.18\)/);
+    vm.runInContext(`
+        renderDashboard = () => {};
+        renderIncomeTrendChart = () => {};
+        drillMonthlyHeatmap(0);
+    `, context);
+    assert.equal(elements.get('incTrendModal').classList.contains('open'), true);
+});
+
+test('top category chart draws formatted values beside visible bars without axes or grid lines', () => {
+    const { context } = setup();
+    const drawn = [];
+    const ctx = {
+        save() {}, restore() {}, measureText: text => ({ width: text.length * 6 }),
+        fillText: (...args) => drawn.push(args),
+    };
+    context.document.getElementById('hlTopCategoriesChart').getContext = () => ctx;
+    context.Chart = function (_canvas, config) { context.chartConfig = config; };
+    context.getComputedStyle = () => ({ getPropertyValue: () => '#fff' });
+    vm.runInContext(`
+        renderHighlightsCategoriesChart([
+            {kind: 'expense', Type: 'Food', Year: 2025, Amount: -100},
+            {kind: 'expense', Type: 'Food', Year: 2026, Amount: -200}
+        ], [2025, 2026], 'DKK', []);
+    `, context);
+
+    const config = context.chartConfig;
+    assert.equal(config.options.scales.x.display, false);
+    assert.equal(config.options.scales.y.grid.display, false);
+    config.plugins[0].afterDatasetsDraw({
+        ctx, data: config.data, isDatasetVisible: index => index === 1,
+        getDatasetMeta: () => ({ data: [{ x: 120, y: 30 }] }),
+    });
+    assert.deepEqual(drawn, [[vm.runInContext("iFormatMoney(200, 'DKK')", context), 126, 30]]);
+    assert.ok(config.options.layout.padding.right > ctx.measureText(drawn[0][0]).width);
 });
 
 test('subcategory selection keeps all rows in the drilled category heatmap', () => {
@@ -485,7 +548,6 @@ test('adding from the Transactions editor defaults to its account and refreshes 
         renderMonthlyView = () => { monthlyRenders++; };
         applyGlobalFilters = () => {};
         populateYearFilter = () => {};
-        populateCategoryFilter = () => {};
         renderDashboard = () => {};
         renderDrawerTable = () => {};
         showToast = () => {};

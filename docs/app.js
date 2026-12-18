@@ -8,10 +8,10 @@ const EUR_RATE = 7.46;
 let rawData      = [];
 let filteredData = [];
 
-let globalFilters   = { years: [], currency: 'DKK', categories: [] }; // empty array = "all"
+let globalFilters   = { years: [], currency: 'DKK' }; // empty years = "all"
 
 // Dashboard cross-chart filters
-let chartFilters = { monthKey: null, typeKey: null, typeLevel: null, kind: null };
+let chartFilters = { monthKey: null, typeKey: null, typeLevel: null, typeParent: null, kind: null };
 let drillDown    = { expenses: null, savings: null };
 
 // Pie chart toggle state
@@ -468,7 +468,6 @@ async function submitTxForm(e) {
         closeTxModal();
         applyGlobalFilters();
         populateYearFilter();
-        populateCategoryFilter();
         renderDashboard();
         if (activeTab === 'monthly') renderMonthlyView();
         if (activeTab === 'highlights') renderHighlightsTab();
@@ -489,7 +488,6 @@ function bootstrapApp(email) {
     globalFilters.years = availableYears.includes(currentYear) ? [currentYear] : [];
 
     populateYearFilter();
-    populateCategoryFilter();
     document.getElementById('emptyState').style.display      = 'none';
     const scopes = String(email || '').trim().toLowerCase() === 'anna.k.mikkelsen@gmail.com'
         ? ['anna', 'joint', 'carlos'] : ['joint', 'carlos'];
@@ -513,16 +511,6 @@ function populateYearFilter() {
             <span>${year}</span></label>`).join('');
         updateMsTriggerLabel(id, globalFilters.years.map(String), 'All Years');
     });
-}
-
-function populateCategoryFilter() {
-    const cats = [...new Set(rawData.map(d => d.Type).filter(cat => cat && !isReviewCategory(cat)))].sort();
-    const panel = document.getElementById('catMsPanel');
-    if (!panel) return;
-    panel.innerHTML = cats.map(c => `<label class="ms-item">
-        <input type="checkbox" value="${c.replace(/"/g,'&quot;')}" ${globalFilters.categories.includes(c) ? 'checked' : ''} onchange="onCatCheckbox(this)">
-        <span>${c}</span></label>`).join('');
-    updateMsTriggerLabel('catMs', globalFilters.categories, 'All Categories');
 }
 
 function isReviewCategory(value) {
@@ -563,15 +551,6 @@ function onYearCheckbox(cb) {
     if (activeTab === 'highlights') renderHighlightsTab();
 }
 
-function onCatCheckbox(cb) {
-    const cat = cb.value;
-    if (cb.checked) { if (!globalFilters.categories.includes(cat)) globalFilters.categories.push(cat); }
-    else            { globalFilters.categories = globalFilters.categories.filter(c => c !== cat); }
-    updateMsTriggerLabel('catMs', globalFilters.categories, 'All Categories');
-    applyGlobalFilters();
-}
-
-
 // =====================================================
 //  DASHBOARD GLOBAL FILTERS
 // =====================================================
@@ -586,11 +565,9 @@ document.getElementById('currencyToggle').addEventListener('click', e => {
 function applyGlobalFilters() {
     filteredData = rawData.filter(row => {
         if (row.excluded) return false;
-        const okYear     = !globalFilters.years.length      || globalFilters.years.includes(row.Year);
-        const okCategory = !globalFilters.categories.length || globalFilters.categories.includes(row.Type);
-        return okYear && okCategory;
+        return !globalFilters.years.length || globalFilters.years.includes(row.Year);
     });
-    chartFilters  = { monthKey: null, typeKey: null, typeLevel: null, kind: null };
+    chartFilters  = { monthKey: null, typeKey: null, typeLevel: null, typeParent: null, kind: null };
     drillDown     = { expenses: null, savings: null };
     monthlyDrillType = null;
     renderDashboard();
@@ -879,6 +856,7 @@ function getChartData(skipMonth = false, skipType = false) {
             if (row.kind === chartFilters.kind) {
                 const val = chartFilters.typeLevel === 'Expense' ? row.Expense : row.Type;
                 if (val !== chartFilters.typeKey) return false;
+                if (chartFilters.typeParent && row.Type !== chartFilters.typeParent) return false;
             }
         }
         return true;
@@ -891,6 +869,7 @@ function toggleMonthFilter(monthKey) {
 }
 
 function toggleTypeFilter(label, kind, level) {
+    chartFilters.typeParent = null;
     if (chartFilters.typeKey === label && chartFilters.kind === kind) {
         chartFilters.typeKey = null; chartFilters.kind = null; chartFilters.typeLevel = null;
     } else {
@@ -915,6 +894,7 @@ function toggleChartsKind(kind) {
     monthlyDrillType   = null;
     drillDown          = { expenses: null, savings: null };
     chartFilters.typeKey = null; chartFilters.kind = null; chartFilters.typeLevel = null;
+    chartFilters.typeParent = null;
     document.querySelectorAll('.charts-kind-btn').forEach(b =>
         b.classList.toggle('active', b.dataset.kind === kind)
     );
@@ -1092,6 +1072,7 @@ function resetDrillDown(which) {
     chartFilters.typeKey   = null;
     chartFilters.kind      = null;
     chartFilters.typeLevel = null;
+    chartFilters.typeParent = null;
     closeDrawer();
     renderDashboard();
 }
@@ -1102,10 +1083,10 @@ function drillMonthlyHeatmap(catIdx) {
     chartFilters.typeKey   = cat;
     chartFilters.kind      = monthlyHeatmapKind;
     chartFilters.typeLevel = 'Type';
+    chartFilters.typeParent = null;
     closeDrawer();
     renderDashboard();
-    if (monthlyHeatmapKind === 'expense') openExpensesTrendModal();
-    else openIncomeTrendModal();
+    if (monthlyHeatmapKind !== 'expense') openIncomeTrendModal();
 }
 
 function resetMonthlyDrill() {
@@ -1113,6 +1094,7 @@ function resetMonthlyDrill() {
     chartFilters.typeKey   = null;
     chartFilters.kind      = null;
     chartFilters.typeLevel = null;
+    chartFilters.typeParent = null;
     renderDashboard();
 }
 
@@ -1175,19 +1157,23 @@ function renderMonthlyChart() {
     const monthTotals = months.map(m =>
         catSet.reduce((s, c) => s + (map[c][m] || 0), 0)
     );
-    // Use one colour domain for every numeric cell, including the totals row.
-    const allNonZero = [
-        ...catSet.flatMap(c => months.map(m => map[c][m] || 0)),
-        ...monthTotals
-    ].filter(v => v > 0);
-    const globalMax = Math.max(...allNonZero, 1);
-    const globalMin = allNonZero.length ? Math.min(...allNonZero) : 0;
+    function colorDomain(values) {
+        const positive = values.filter(v => v > 0);
+        return positive.length ? [Math.min(...positive), Math.max(...positive)] : [0, 0];
+    }
+    const detailValues = catSet.flatMap(c => months.map(m => map[c][m] || 0));
+    const sharedDomain = colorDomain([...detailValues, ...monthTotals]);
+    sharedDomain[1] = Math.max(sharedDomain[1], 1);
+    const detailDomain = isExp ? colorDomain(detailValues) : sharedDomain;
+    const totalsDomain = isExp ? colorDomain(monthTotals) : sharedDomain;
 
-    function heatmapCellStyle(value) {
-        const t   = (value - globalMin) / (globalMax - globalMin || 1);
+    function heatmapCellStyle(value, [min, max]) {
+        const t   = isExp
+            ? (max === min ? 1 : Math.max(0, Math.min(1, (value - min) / (max - min))))
+            : (value - min) / (max - min || 1);
         const a   = 0.18 + t * 0.82;
         const bg  = isExp
-            ? `rgba(239,68,68,${a.toFixed(2)})`
+            ? `rgba(37,99,235,${a.toFixed(2)})`
             : `rgba(16,185,129,${a.toFixed(2)})`;
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
         const fg  = isDark || t > 0.55 ? '#ffffff' : '#1e293b';
@@ -1211,7 +1197,7 @@ function renderMonthlyChart() {
             } else {
                 const disp = iFormatShort(val, globalFilters.currency);
                 const tip  = `${cat} — ${MNAMES[m-1]}: ${formatMoney(toDisplay(val))}`;
-                html += `<td style="${heatmapCellStyle(val)};cursor:pointer" title="${tip}"
+                html += `<td style="${heatmapCellStyle(val, detailDomain)};cursor:pointer" title="${tip}"
                     onclick="openDrawerFromMonthlyHeatmap(${catIdx},${m})">${disp}</td>`;
             }
         });
@@ -1223,7 +1209,7 @@ function renderMonthlyChart() {
     months.forEach((m, mi) => {
         const val = monthTotals[mi];
         html += val
-            ? `<td class="heatmap-totals-cell" style="${heatmapCellStyle(val)}">${iFormatShort(val, globalFilters.currency)}</td>`
+            ? `<td class="heatmap-totals-cell" style="${heatmapCellStyle(val, totalsDomain)}">${iFormatShort(val, globalFilters.currency)}</td>`
             : `<td class="heatmap-totals-cell">—</td>`;
     });
     html += `</tr>`;
@@ -1248,10 +1234,10 @@ function openMonthlyRowDrawer(catIdx) {
     chartFilters.typeKey   = category;
     chartFilters.kind      = monthlyHeatmapKind;
     chartFilters.typeLevel = monthlyDrillType ? 'Expense' : 'Type';
+    chartFilters.typeParent = monthlyDrillType;
     closeDrawer();
     renderDashboard();
-    if (monthlyHeatmapKind === 'expense') openExpensesTrendModal();
-    else openIncomeTrendModal();
+    if (monthlyHeatmapKind !== 'expense') openIncomeTrendModal();
 }
 
 
@@ -2447,30 +2433,60 @@ function renderHighlightsCategoriesChart(rows, allYears, currency, selectedYears
         .slice(0, 10)
         .map(([category]) => category);
     const years = selectedYears.length ? selectedYears : allYears.map(Number);
+    const datasets = years.map(year => {
+        const yearIndex = allYears.findIndex(y => Number(y) === year);
+        const color = yearColor(yearIndex >= 0 ? yearIndex : 0);
+        return {
+            label: String(year),
+            data: topCategories.map(category =>
+                iDisp(totalsByCategory.get(category)?.get(year) || 0, currency)
+            ),
+            backgroundColor: color.bg,
+            borderColor: color.border,
+            borderWidth: 1,
+            borderRadius: 3,
+        };
+    });
+
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.font = '11px system-ui, sans-serif';
+    const labelWidth = Math.max(0, ...datasets.flatMap(dataset =>
+        dataset.data.filter(value => value !== 0)
+            .map(value => ctx.measureText(iFormatMoney(value, currency)).width)
+    ));
+    ctx.restore();
 
     charts.highlightsCategories = new Chart(canvas, {
         type: 'bar',
         data: {
             labels: topCategories,
-            datasets: years.map(year => {
-                const yearIndex = allYears.findIndex(y => Number(y) === year);
-                const color = yearColor(yearIndex >= 0 ? yearIndex : 0);
-                return {
-                    label: String(year),
-                    data: topCategories.map(category =>
-                        iDisp(totalsByCategory.get(category)?.get(year) || 0, currency)
-                    ),
-                    backgroundColor: color.bg,
-                    borderColor: color.border,
-                    borderWidth: 1,
-                    borderRadius: 3,
-                };
-            }),
+            datasets,
         },
+        plugins: [{
+            id: 'categoryBarValues',
+            afterDatasetsDraw(chart) {
+                const { ctx } = chart;
+                ctx.save();
+                ctx.font = '11px system-ui, sans-serif';
+                ctx.fillStyle = chartTextColor();
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                chart.data.datasets.forEach((dataset, datasetIndex) => {
+                    if (!chart.isDatasetVisible(datasetIndex)) return;
+                    chart.getDatasetMeta(datasetIndex).data.forEach((bar, index) => {
+                        const value = dataset.data[index];
+                        if (value) ctx.fillText(iFormatMoney(value, currency), bar.x + 6, bar.y);
+                    });
+                });
+                ctx.restore();
+            },
+        }],
         options: {
             indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
+            layout: { padding: { right: labelWidth + 8 } },
             interaction: { mode: 'index', intersect: false },
             plugins: {
                 legend: { position: 'top' },
@@ -2482,13 +2498,10 @@ function renderHighlightsCategoriesChart(rows, allYears, currency, selectedYears
                 },
             },
             scales: {
-                x: {
-                    beginAtZero: true,
-                    grid: { color: chartGridColor() },
-                    ticks: { callback: value => iFormatMoney(value, currency) },
-                },
+                x: { beginAtZero: true, display: false },
                 y: {
                     grid: { display: false },
+                    border: { display: false },
                 },
             },
         },
