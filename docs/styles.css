@@ -1967,8 +1967,6 @@ body.is-authenticated .auth-gate { display: none; }
 }
 /* ===== SIDEBAR NAVIGATION (wide screens) ===== */
 @media (min-width: 1025px) {
-    body, [data-theme="dark"] body { background: #dbeafe; }
-    .empty-state, .empty-state h2 { color: #334155; }
     body.is-authenticated #appShell {
         display: grid;
         grid-template-columns: 15rem minmax(0, 1fr);
