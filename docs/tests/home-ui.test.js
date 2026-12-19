@@ -89,7 +89,6 @@ test('opens Monthly view for Anna first and preserves Home selection across main
     const { context, elements } = setup();
     vm.runInContext(`
         populateYearFilter = () => {};
-        populateCategoryFilter = () => {};
         applyGlobalFilters = () => {};
         renderDrawerTable = () => {};
         const now = new Date();
@@ -110,7 +109,6 @@ test('chooses Joint then Carlos when eligible and otherwise opens Dashboard', ()
     const { context, elements } = setup();
     vm.runInContext(`
         populateYearFilter = () => {};
-        populateCategoryFilter = () => {};
         applyGlobalFilters = () => {};
         renderDrawerTable = () => {};
         const now = new Date();
@@ -518,7 +516,6 @@ test('adding from the Transactions editor defaults to its account and refreshes 
         renderMonthlyView = () => { monthlyRenders++; };
         applyGlobalFilters = () => {};
         populateYearFilter = () => {};
-        populateCategoryFilter = () => {};
         renderDashboard = () => {};
         renderDrawerTable = () => {};
         showToast = () => {};

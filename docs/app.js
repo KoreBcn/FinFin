@@ -8,7 +8,7 @@ const EUR_RATE = 7.46;
 let rawData      = [];
 let filteredData = [];
 
-let globalFilters   = { years: [], currency: 'DKK', categories: [] }; // empty array = "all"
+let globalFilters   = { years: [], currency: 'DKK' }; // empty years = "all"
 
 // Dashboard KPI scope (derived from the selected overview category)
 let chartFilters = { monthKey: null, typeKey: null, typeLevel: null, kind: null };
@@ -468,7 +468,6 @@ async function submitTxForm(e) {
         closeTxModal();
         applyGlobalFilters();
         populateYearFilter();
-        populateCategoryFilter();
         renderDashboard();
         if (activeTab === 'monthly') renderMonthlyView();
         if (activeTab === 'highlights') renderHighlightsTab();
@@ -489,7 +488,6 @@ function bootstrapApp(email) {
     globalFilters.years = availableYears.includes(currentYear) ? [currentYear] : [];
 
     populateYearFilter();
-    populateCategoryFilter();
     document.getElementById('emptyState').style.display      = 'none';
     const scopes = String(email || '').trim().toLowerCase() === 'anna.k.mikkelsen@gmail.com'
         ? ['anna', 'joint', 'carlos'] : ['joint', 'carlos'];
@@ -513,16 +511,6 @@ function populateYearFilter() {
             <span>${year}</span></label>`).join('');
         updateMsTriggerLabel(id, globalFilters.years.map(String), 'All Years');
     });
-}
-
-function populateCategoryFilter() {
-    const cats = [...new Set(rawData.map(d => d.Type).filter(cat => cat && !isReviewCategory(cat)))].sort();
-    const panel = document.getElementById('catMsPanel');
-    if (!panel) return;
-    panel.innerHTML = cats.map(c => `<label class="ms-item">
-        <input type="checkbox" value="${c.replace(/"/g,'&quot;')}" ${globalFilters.categories.includes(c) ? 'checked' : ''} onchange="onCatCheckbox(this)">
-        <span>${c}</span></label>`).join('');
-    updateMsTriggerLabel('catMs', globalFilters.categories, 'All Categories');
 }
 
 function isReviewCategory(value) {
@@ -563,15 +551,6 @@ function onYearCheckbox(cb) {
     if (activeTab === 'highlights') renderHighlightsTab();
 }
 
-function onCatCheckbox(cb) {
-    const cat = cb.value;
-    if (cb.checked) { if (!globalFilters.categories.includes(cat)) globalFilters.categories.push(cat); }
-    else            { globalFilters.categories = globalFilters.categories.filter(c => c !== cat); }
-    updateMsTriggerLabel('catMs', globalFilters.categories, 'All Categories');
-    applyGlobalFilters();
-}
-
-
 // =====================================================
 //  DASHBOARD GLOBAL FILTERS
 // =====================================================
@@ -586,9 +565,7 @@ document.getElementById('currencyToggle').addEventListener('click', e => {
 function applyGlobalFilters() {
     filteredData = rawData.filter(row => {
         if (row.excluded) return false;
-        const okYear     = !globalFilters.years.length      || globalFilters.years.includes(row.Year);
-        const okCategory = !globalFilters.categories.length || globalFilters.categories.includes(row.Type);
-        return okYear && okCategory;
+        return !globalFilters.years.length || globalFilters.years.includes(row.Year);
     });
     chartFilters  = { monthKey: null, typeKey: null, typeLevel: null, kind: null };
     renderDashboard();
@@ -1237,6 +1214,7 @@ function getChartData(skipMonth = false, skipType = false) {
             if (row.kind === chartFilters.kind) {
                 const val = chartFilters.typeLevel === 'Expense' ? row.Expense : row.Type;
                 if (val !== chartFilters.typeKey) return false;
+                if (chartFilters.typeParent && row.Type !== chartFilters.typeParent) return false;
             }
         }
         return true;
@@ -1365,6 +1343,8 @@ function scheduleMonthlyPageSize() {
         const space = window.innerHeight - homeBottom - padding;
         const size = Math.max(1, Math.min(ROWS_PER_PAGE, rows.length + Math.floor(space / rowHeight)));
         if (size === monthlyRowsPerPage) return;
+        // A partial page (e.g. the last one) gives a misleading measurement; never shrink from it.
+        if (size < monthlyRowsPerPage && rows.length < monthlyRowsPerPage) return;
         monthlyViewPage = Math.floor((monthlyViewPage - 1) * monthlyRowsPerPage / size) + 1;
         monthlyRowsPerPage = size;
         renderDrawerTable('monthly');
@@ -1899,6 +1879,18 @@ async function deleteTransaction(row) {
     }
 }
 
+function showDuplicatedRow(row) {
+    const views = activeTab === 'monthly' ? ['monthly', 'drawer'] : ['drawer'];
+    views.forEach(view => {
+        const index = getTransactionEditorState(view).filtered.indexOf(row);
+        if (index === -1) return;
+        const page = Math.floor(index / transactionRowsPerPage(view)) + 1;
+        if (view === 'monthly') monthlyViewPage = page;
+        else drawerPage = page;
+        renderDrawerTable(view);
+    });
+}
+
 async function duplicateTransaction(source) {
     const duplicate = {
         ...source,
@@ -1920,6 +1912,7 @@ async function duplicateTransaction(source) {
         if (activeTab === 'highlights') renderHighlightsTab();
         if (activeTab === 'monthly') renderMonthlyView();
         renderDrawerTable();
+        showDuplicatedRow(newRow);
         showToast('✅ Transaction duplicated', 'success');
     } catch (err) {
         showToast('❌ Duplicate failed: ' + err.message, 'error');
@@ -2411,30 +2404,60 @@ function renderHighlightsCategoriesChart(rows, allYears, currency, selectedYears
         .slice(0, 10)
         .map(([category]) => category);
     const years = selectedYears.length ? selectedYears : allYears.map(Number);
+    const datasets = years.map(year => {
+        const yearIndex = allYears.findIndex(y => Number(y) === year);
+        const color = yearColor(yearIndex >= 0 ? yearIndex : 0);
+        return {
+            label: String(year),
+            data: topCategories.map(category =>
+                iDisp(totalsByCategory.get(category)?.get(year) || 0, currency)
+            ),
+            backgroundColor: color.bg,
+            borderColor: color.border,
+            borderWidth: 1,
+            borderRadius: 3,
+        };
+    });
+
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.font = '11px system-ui, sans-serif';
+    const labelWidth = Math.max(0, ...datasets.flatMap(dataset =>
+        dataset.data.filter(value => value !== 0)
+            .map(value => ctx.measureText(iFormatMoney(value, currency)).width)
+    ));
+    ctx.restore();
 
     charts.highlightsCategories = new Chart(canvas, {
         type: 'bar',
         data: {
             labels: topCategories,
-            datasets: years.map(year => {
-                const yearIndex = allYears.findIndex(y => Number(y) === year);
-                const color = yearColor(yearIndex >= 0 ? yearIndex : 0);
-                return {
-                    label: String(year),
-                    data: topCategories.map(category =>
-                        iDisp(totalsByCategory.get(category)?.get(year) || 0, currency)
-                    ),
-                    backgroundColor: color.bg,
-                    borderColor: color.border,
-                    borderWidth: 1,
-                    borderRadius: 3,
-                };
-            }),
+            datasets,
         },
+        plugins: [{
+            id: 'categoryBarValues',
+            afterDatasetsDraw(chart) {
+                const { ctx } = chart;
+                ctx.save();
+                ctx.font = '11px system-ui, sans-serif';
+                ctx.fillStyle = chartTextColor();
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                chart.data.datasets.forEach((dataset, datasetIndex) => {
+                    if (!chart.isDatasetVisible(datasetIndex)) return;
+                    chart.getDatasetMeta(datasetIndex).data.forEach((bar, index) => {
+                        const value = dataset.data[index];
+                        if (value) ctx.fillText(iFormatMoney(value, currency), bar.x + 6, bar.y);
+                    });
+                });
+                ctx.restore();
+            },
+        }],
         options: {
             indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
+            layout: { padding: { right: labelWidth + 8 } },
             interaction: { mode: 'index', intersect: false },
             plugins: {
                 legend: { position: 'top' },
@@ -2446,13 +2469,10 @@ function renderHighlightsCategoriesChart(rows, allYears, currency, selectedYears
                 },
             },
             scales: {
-                x: {
-                    beginAtZero: true,
-                    grid: { color: chartGridColor() },
-                    ticks: { callback: value => iFormatMoney(value, currency) },
-                },
+                x: { beginAtZero: true, display: false },
                 y: {
                     grid: { display: false },
+                    border: { display: false },
                 },
             },
         },
