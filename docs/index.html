@@ -180,7 +180,7 @@
 
 <!-- Transaction Drawer -->
 <div class="drawer-overlay" id="drawerOverlay" onclick="closeDrawer()"></div>
-<div class="drawer" id="transactionDrawer">
+<div class="drawer" id="transactionDrawer" role="dialog" aria-label="Transactions" aria-modal="true">
     <div class="drawer-header">
         <div>
             <h3 id="drawerTitle">Transactions</h3>
@@ -340,7 +340,6 @@
                 <div class="kpi-top">
                     <span class="kpi-icon">📉</span>
                     <span class="kpi-label">Expenses</span>
-                    <button class="kpi-trend-btn" onclick="openExpensesTrendModal()" title="View monthly trend">📈</button>
                 </div>
                 <div class="kpi-real" id="kpiExpTotal">—</div>
                 <div class="kpi-planned-row">
@@ -352,7 +351,6 @@
                 <div class="kpi-top">
                     <span class="kpi-icon">📈</span>
                     <span class="kpi-label">Income</span>
-                    <button class="kpi-trend-btn" onclick="openIncomeTrendModal()" title="View monthly income trend">📊</button>
                 </div>
                 <div class="kpi-real" id="kpiIncTotal">—</div>
                 <div class="kpi-planned-row">
@@ -373,37 +371,37 @@
             </div>
         </section>
 
-        <!-- Charts -->
-        <section class="charts-section">
-            <div class="charts-panel">
-                <div class="charts-grid-pie-heatmap">
-                    <div class="chart-container" id="monthlyChartBox">
-                        <div class="breadcrumb" id="monthlyHeatmapBreadcrumb" style="display:none;margin-bottom:0.5rem">
-                            <span class="breadcrumb-link" onclick="resetMonthlyDrill()">All Categories</span>
-                            <span> › </span>
-                            <span id="monthlyDrillLabel"></span>
-                        </div>
-                        <div id="monthlyHeatmapContainer" class="heatmap-scroll"></div>
-                    </div>
-
-                    <div class="chart-container" id="pieChartBox">
-                        <div class="chart-header">
-                            <div>
-                                <h3 id="pieChartTitle">💸 Expenses by Type</h3>
-                            </div>
-                        </div>
-                        <div class="breadcrumb" id="breadcrumbPie" style="display:none;margin-bottom:0.5rem">
-                            <span class="breadcrumb-link" onclick="resetPieDrill()">← Back</span>
-                            <span> › </span>
-                            <span id="breadcrumbPieType"></span>
-                        </div>
-                        <div class="pie-canvas-wrap">
-                            <canvas id="pieChart"></canvas>
-                        </div>
-                    </div>
+        <!-- Two-level category overview -->
+        <section class="ov-panel" id="ovPanel" data-level="1" aria-label="Spending by category">
+            <div class="ov-period" id="ovPeriod">
+                <div class="ov-stepper" role="group" aria-label="Month">
+                    <button type="button" id="ovPrev" aria-label="Previous month" onclick="stepOverviewMonth(-1)">‹</button>
+                    <button type="button" id="ovMonth" aria-pressed="true" onclick="selectOverviewMonth(null)"></button>
+                    <button type="button" id="ovNext" aria-label="Next month" onclick="stepOverviewMonth(1)">›</button>
                 </div>
+                <button type="button" id="ovYear" class="ov-year" aria-pressed="false" onclick="selectOverviewYear()">Year</button>
+            </div>
+            <div class="ov-col ov-col-left">
+                <div class="ov-col-head">
+                    <span class="ov-title">All Categories</span>
+                    <button type="button" class="ov-sort" id="ovSortLeft" aria-label="Sort by percentage" onclick="toggleOverviewSort()">%</button>
+                </div>
+                <div class="ov-rows" id="ovLeftRows"></div>
+            </div>
+            <div class="ov-col ov-col-right">
+                <div class="ov-col-head">
+                    <nav class="ov-crumb" aria-label="Category path">
+                        <button type="button" class="ov-back" onclick="showOverviewLevel(1)">All Categories</button>
+                        <span aria-hidden="true">›</span>
+                        <strong id="ovRightName"></strong>
+                    </nav>
+                    <button type="button" class="ov-link" id="ovAllTx" onclick="openOverviewCategoryDrawer()"></button>
+                    <button type="button" class="ov-sort" id="ovSortRight" aria-label="Sort by percentage" onclick="toggleOverviewSort()">%</button>
+                </div>
+                <div class="ov-rows" id="ovRightRows"></div>
             </div>
         </section>
+        <div class="ov-tooltip" id="ovTooltip" role="tooltip"></div>
     </div>
 
     <!-- ═══════════════════════════════════════════

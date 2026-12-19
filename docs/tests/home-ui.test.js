@@ -242,82 +242,115 @@ test('Transactions editor includes every year in the selected account scope', ()
     assert.equal(vm.runInContext('getMonthlyViewScopeRows().length', context), 8);
 });
 
-test('category and subcategory heatmap selections update annual KPIs and open a trend popup', () => {
+function setupOverview(rows) {
     const { context, elements } = setup();
+    context.renderDrawerTable = () => {};
+    context.rows = rows;
     vm.runInContext(`
-        renderPieChart = () => {};
-        renderMonthlyChart = () => {};
-        renderExpensesTrendChart = () => { expenseTrendRenders++; };
-        let expenseTrendRenders = 0;
+        const realOverviewContext = overviewContext;
+        overviewContext = () => realOverviewContext(new Date(2026, 11, 10));
         globalFilters.years = [2026];
-        filteredData = [
-            {Year: 2026, Month: 1, Amount: -1200, Type: 'Food', Expense: 'Groceries', kind: 'expense', PlannedReal: 'Real'},
-            {Year: 2026, Month: 2, Amount: -600, Type: 'Food', Expense: 'Dining', kind: 'expense', PlannedReal: 'Real'},
-            {Year: 2026, Month: 1, Amount: -240, Type: 'Home', Expense: 'Internet', kind: 'expense', PlannedReal: 'Real'}
-        ];
-        _monthlyCategories = ['Food'];
-        monthlyHeatmapKind = 'expense';
-        drillMonthlyHeatmap(0);
+        filteredData = rows;
+        renderDashboard();
     `, context);
+    return { context, elements };
+}
 
-    assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(1800)', context));
-    assert.equal(elements.get('kpiExpMonthly').textContent, vm.runInContext('formatMoney(150)', context));
-    assert.equal(elements.get('trendModal').classList.contains('open'), true);
-    assert.equal(elements.get('trendModalTitle').textContent, '📈 Monthly Expenses Trend — Food');
-    assert.equal(elements.get('transactionDrawer').classList.contains('open'), false);
-    assert.equal(vm.runInContext('expenseTrendRenders', context), 1);
+const overviewRows = [
+    { Year: 2026, Month: 12, Amount: -300, Type: 'Food', Expense: 'Groceries', kind: 'expense', PlannedReal: 'Real' },
+    { Year: 2026, Month: 12, Amount: -100, Type: 'Food', Expense: 'Dining', kind: 'expense', PlannedReal: 'Real' },
+    { Year: 2026, Month: 12, Amount: -600, Type: 'Home', Expense: 'Rent', kind: 'expense', PlannedReal: 'Real' },
+    { Year: 2026, Month: 11, Amount: -600, Type: 'Home', Expense: 'Rent', kind: 'expense', PlannedReal: 'Real' },
+    { Year: 2026, Month: 12, Amount: -500, Type: '⚠️ Review', Expense: '⚠️ Review', kind: 'expense', PlannedReal: 'Real' },
+    { Year: 2026, Month: 12, Amount: 5000, Type: '💰 Salary', Expense: 'Salary', kind: 'saving', PlannedReal: 'Real' },
+];
 
-    vm.runInContext(`
-        _monthlyCategories = ['Dining'];
-        openMonthlyRowDrawer(0);
-    `, context);
+test('overview shows shares per level and KPIs follow the selected category', () => {
+    const { context, elements } = setupOverview(overviewRows);
 
-    assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(600)', context));
-    assert.equal(elements.get('kpiExpMonthly').textContent, vm.runInContext('formatMoney(50)', context));
-    assert.equal(elements.get('trendModalTitle').textContent, '📈 Monthly Expenses Trend — Dining');
-    assert.equal(elements.get('transactionDrawer').classList.contains('open'), false);
-    assert.equal(vm.runInContext('chartFilters.typeLevel', context), 'Expense');
+    const left = elements.get('ovLeftRows').innerHTML;
+    assert.match(left, /Home[\s\S]*60\.0%/);
+    assert.match(left, /Food[\s\S]*40\.0%/);
+    assert.match(left, /width:100\.0%/);
+    assert.match(left, /width:66\.7%/);
+    assert.doesNotMatch(left, /Review/);
+    assert.equal(elements.get('ovMonth').textContent, 'December');
+    assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(2100)', context).replace(/\s*kr\.$/, ''));
+
+    vm.runInContext('selectOverviewCategory(1)', context);
+    const right = elements.get('ovRightRows').innerHTML;
+    assert.match(right, /Groceries[\s\S]*75\.0%/);
+    assert.match(right, /Dining[\s\S]*25\.0%/);
+    assert.equal(elements.get('ovAllTx').textContent, 'All Food transactions');
+    assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(400)', context).replace(/\s*kr\.$/, ''));
+    assert.equal(elements.get('kpiIncTotal').textContent, vm.runInContext('formatMoney(5000)', context).replace(/\s*kr\.$/, ''));
+    assert.equal(elements.get('ovPanel').attributes['data-level'], '2');
 });
 
-test('monthly heatmap uses one colour scale for detail and total cells', () => {
-    const { context, elements } = setup();
-    vm.runInContext(`
-        filteredData = [
-            {Year: 2026, Month: 1, Amount: -10, Type: 'Food', Expense: 'Groceries', kind: 'expense'},
-            {Year: 2026, Month: 1, Amount: -20, Type: 'Home', Expense: 'Rent', kind: 'expense'}
-        ];
-        monthlyHeatmapKind = 'expense';
-        renderMonthlyChart();
-    `, context);
+test('overview drawer lists only the selected period and closes on category change', () => {
+    const { context, elements } = setupOverview(overviewRows);
 
-    const html = elements.get('monthlyHeatmapContainer').innerHTML;
-    assert.match(html, /heatmap-totals-cell" style="background:rgba\(239,68,68,1\.00\)/);
-    assert.match(html, /background:rgba\(239,68,68,0\.18\)/);
+    vm.runInContext('selectOverviewMonth(11); openOverviewDrawer(_ovTree[0], _ovTree[0].subs[0])', context);
+    assert.equal(vm.runInContext('drawerData.length', context), 1);
+    assert.equal(elements.get('drawerTitle').textContent, 'Rent');
+    assert.equal(elements.get('transactionDrawer').classList.contains('open'), true);
+
+    vm.runInContext('selectOverviewYear(); openOverviewCategoryDrawer()', context);
+    assert.equal(vm.runInContext('drawerData.length', context), 2);
+
+    vm.runInContext('selectOverviewCategory(1)', context);
+    assert.equal(elements.get('transactionDrawer').classList.contains('open'), false);
 });
 
-test('subcategory selection keeps all rows in the drilled category heatmap', () => {
-    const { context, elements } = setup();
-    vm.runInContext(`
-        filteredData = [
-            {Year: 2026, Month: 1, Amount: -20, Type: 'Food', Expense: 'Groceries', kind: 'expense'},
-            {Year: 2026, Month: 2, Amount: -10, Type: 'Food', Expense: 'Dining', kind: 'expense'},
-            {Year: 2026, Month: 1, Amount: -30, Type: 'Home', Expense: 'Rent', kind: 'expense'}
-        ];
-        monthlyHeatmapKind = 'expense';
-        monthlyDrillType = 'Food';
-        chartFilters = {
-            monthKey: null,
-            typeKey: 'Dining',
-            typeLevel: 'Expense',
-            kind: 'expense'
-        };
-        renderMonthlyChart();
-    `, context);
+test('overview period control steps within the year and bars toggle back to Year', () => {
+    const { context, elements } = setupOverview(overviewRows);
 
-    const html = elements.get('monthlyHeatmapContainer').innerHTML;
-    assert.match(html, /Groceries/);
-    assert.match(html, /Dining/);
-    assert.doesNotMatch(html, /Rent/);
+    assert.equal(vm.runInContext('overview.month', context), 12);
+    assert.equal(elements.get('ovNext').disabled, true);
+    vm.runInContext('stepOverviewMonth(-1)', context);
+    assert.equal(vm.runInContext('overview.month', context), 11);
+    vm.runInContext('toggleOverviewBarMonth(3)', context);
+    assert.equal(vm.runInContext('overview.month', context), 3);
+    vm.runInContext('toggleOverviewBarMonth(3)', context);
+    assert.equal(vm.runInContext('overview.month', context), null);
+    assert.equal(elements.get('ovPrev').disabled, true);
+    assert.equal(elements.get('ovYear').attributes['aria-pressed'], 'true');
+    vm.runInContext('toggleOverviewBarMonth(1); stepOverviewMonth(-1)', context);
+    assert.equal(vm.runInContext('overview.month', context), 1);
+    assert.equal(elements.get('ovPrev').disabled, true);
+    vm.runInContext('selectOverviewMonth(null)', context);
+    assert.equal(vm.runInContext('overview.month', context), 12);
+});
+
+test('overview rows can be sorted by their share of the period', () => {
+    const { context, elements } = setupOverview(overviewRows);
+    const order = () => [...elements.get('ovLeftRows').innerHTML.matchAll(/class="ov-label"[^>]*>([^<]+)</g)].map(m => m[1]);
+
+    assert.deepEqual(order(), ['Home', 'Food']);
+    vm.runInContext('toggleOverviewSort(); toggleOverviewSort()', context);
+    assert.deepEqual(order(), ['Food', 'Home']);
+    assert.equal(elements.get('ovSortLeft').textContent, '% ↑');
+    vm.runInContext('selectOverviewCategory(0)', context);
+    assert.equal(vm.runInContext('overview.category', context), 'Food');
+    vm.runInContext('toggleOverviewSort()', context);
+    assert.equal(elements.get('ovSortLeft').attributes['aria-pressed'], 'false');
+});
+
+test('overview delta compares with the average month, or the pace for the month in progress', () => {
+    const { context } = setupOverview(overviewRows);
+    const delta = (months, month) => vm.runInContext(`
+        (() => {
+            const node = { months: ${JSON.stringify(months)}, total: ${months.reduce((a, b) => a + b, 0)} };
+            return JSON.stringify(overviewDelta(node, ${month}));
+        })()`, context);
+    const months = [0, 0, 300, 0, 0, 0, 0, 0, 0, 0, 0, 900];
+
+    assert.deepEqual(JSON.parse(delta(months, 3)), { dir: 'up', text: '↑ 1000%' });
+    assert.deepEqual(JSON.parse(delta(months, 4)), { dir: 'down', text: '↓ no spend' });
+    // December is in progress, so the average covers January to November only.
+    assert.deepEqual(JSON.parse(delta(months, 12)), { dir: 'up', text: '↑ 3200%' });
+    assert.equal(delta([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 3), 'null');
+    assert.equal(delta(months, 'null'), 'null');
 });
 
 test('Monthly review KPI excludes analytics-disabled rows while the full table keeps them', () => {

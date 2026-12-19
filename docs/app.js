@@ -10,17 +10,16 @@ let filteredData = [];
 
 let globalFilters   = { years: [], currency: 'DKK', categories: [] }; // empty array = "all"
 
-// Dashboard cross-chart filters
+// Dashboard KPI scope (derived from the selected overview category)
 let chartFilters = { monthKey: null, typeKey: null, typeLevel: null, kind: null };
-let drillDown    = { expenses: null, savings: null };
 
-// Pie chart toggle state
-let pieKind = 'expense';
-
-// Monthly heatmap toggle state
-let monthlyHeatmapKind  = 'expense';
-let monthlyDrillType    = null;    // null = top-level; string = drilled-into Type
-let _monthlyCategories  = [];   // indexed lookup for onclick handlers
+// Spending overview state. month: 1-12, or null for the whole-year view.
+let overviewKind = 'expense';
+let overview = { month: null, monthYear: null, category: null, level: 1, scoped: false, sort: null };
+let _ovTree = [];
+let _ovCtx = null;
+let _ovCategoryNodes = [];
+let _ovSubNodes = [];
 
 // Legend visibility persists across re-renders
 let legendVisible = {
@@ -426,6 +425,7 @@ document.addEventListener('keydown', e => {
         closeExpensesTrendModal();
         closeIncomeTrendModal();
         closeHighlightsQuickFacts();
+        closeDrawer();
         // Close any open multi-select panels
         document.querySelectorAll('.ms-panel').forEach(p => p.style.display = 'none');
     }
@@ -591,15 +591,13 @@ function applyGlobalFilters() {
         return okYear && okCategory;
     });
     chartFilters  = { monthKey: null, typeKey: null, typeLevel: null, kind: null };
-    drillDown     = { expenses: null, savings: null };
-    monthlyDrillType = null;
     renderDashboard();
 }
 
 function renderDashboard() {
+    syncOverview();
     updateStats();
-    renderPieChart();
-    renderMonthlyChart();
+    renderOverview();
     // Keep open trend modals in sync with current filters
     if (document.getElementById('trendModal')?.classList.contains('open'))    renderExpensesTrendChart();
     if (document.getElementById('incTrendModal')?.classList.contains('open')) renderIncomeTrendChart();
@@ -657,12 +655,21 @@ function updateStats() {
         : new Set(data.filter(d => d.kind === 'saving').map(d => `${d.Year}-${d.Month}`)).size || 1;
     const allMonths = new Set(data.map(d => `${d.Year}-${d.Month}`)).size || 1;
 
-    document.getElementById('kpiExpTotal').textContent   = formatMoney(toDisplay(totalExp));
-    document.getElementById('kpiExpMonthly').textContent = formatMoney(toDisplay(totalExp / expMonths));
-    document.getElementById('kpiIncTotal').textContent   = formatMoney(toDisplay(totalInc));
-    document.getElementById('kpiIncMonthly').textContent = formatMoney(toDisplay(totalInc / incMonths));
-    document.getElementById('kpiSavTotal').textContent   = formatMoney(toDisplay(totalSav));
-    document.getElementById('kpiSavMonthly').textContent = formatMoney(toDisplay(totalSav / allMonths));
+    setKpiAmount('kpiExpTotal',   toDisplay(totalExp));
+    setKpiAmount('kpiExpMonthly', toDisplay(totalExp / expMonths));
+    setKpiAmount('kpiIncTotal',   toDisplay(totalInc));
+    setKpiAmount('kpiIncMonthly', toDisplay(totalInc / incMonths));
+    setKpiAmount('kpiSavTotal',   toDisplay(totalSav));
+    setKpiAmount('kpiSavMonthly', toDisplay(totalSav / allMonths));
+}
+
+// The currency sits in a data attribute so narrow screens can show the bare number.
+function setKpiAmount(id, value) {
+    const text = formatMoney(value);
+    const match = text.match(/^(.*?)(?:[\s\u00a0]+(kr\.|€))$/);
+    const el = document.getElementById(id);
+    el.textContent = match ? match[1] : text;
+    el.setAttribute('data-currency', match ? ` ${match[2]}` : '');
 }
 
 function sumRows(data, kind, pr, useAbs) {
@@ -867,6 +874,357 @@ function setKpiBadge(id, real, planned, kind) {
 
 
 // =====================================================
+//  SPENDING OVERVIEW (two-level category view)
+// =====================================================
+const OVERVIEW_PALETTE = [
+    '#ef4444','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899',
+    '#14b8a6','#f97316','#84cc16','#06b6d4','#a855f7','#eab308',
+];
+const OVERVIEW_INCOME_COLOR = '#86efac';
+const OV_MONTH_NAMES = ['January','February','March','April','May','June',
+    'July','August','September','October','November','December'];
+const OV_MOBILE_QUERY = '(max-width: 900px)';
+
+function toggleChartsKind(kind) {
+    overviewKind = kind;
+    overview.category = null;
+    overview.scoped = false;
+    overview.level = 1;
+    closeDrawer();
+    document.querySelectorAll('.charts-kind-btn').forEach(b =>
+        b.classList.toggle('active', b.dataset.kind === kind)
+    );
+    renderDashboard();
+}
+
+function overviewContext(now = new Date()) {
+    const years = globalFilters.years.length
+        ? globalFilters.years.map(Number)
+        : [...new Set(filteredData.map(d => Number(d.Year)))];
+    const currentYear = now.getFullYear();
+    const year = years.length ? Math.max(...years) : currentYear;
+    const inProgress = year === currentYear;
+    return {
+        year,
+        inProgress,
+        lastMonth: inProgress ? now.getMonth() + 1 : 12,
+    };
+}
+
+function buildOverviewTree(ctx) {
+    const sign = overviewKind === 'expense' ? -1 : 1;
+    const categories = new Map();
+    const node = (name) => ({ name, key: name, months: new Array(12).fill(0), total: 0 });
+    filteredData.forEach(d => {
+        if (d.kind !== overviewKind || Number(d.Year) !== ctx.year || isReviewCategory(d.Type)) return;
+        const month = Number(d.Month) - 1;
+        const value = sign * d.Amount;
+        const typeKey = d.Type || '';
+        let category = categories.get(typeKey);
+        if (!category) {
+            category = { ...node(typeKey || '(no category)'), key: typeKey, subs: new Map() };
+            categories.set(typeKey, category);
+        }
+        const subKey = d.Expense || '';
+        let sub = category.subs.get(subKey);
+        if (!sub) {
+            sub = { ...node(subKey || '(no sub-category)'), key: subKey };
+            category.subs.set(subKey, sub);
+        }
+        category.months[month] += value;
+        sub.months[month] += value;
+    });
+
+    const byTotalDesc = (a, b) => b.total - a.total || a.name.localeCompare(b.name);
+    const finish = list => {
+        list.forEach(n => { n.total = n.months.reduce((s, v) => s + v, 0); });
+        return list.sort(byTotalDesc);
+    };
+    const tree = finish([...categories.values()]);
+    tree.forEach((category, i) => {
+        category.color = overviewKind === 'saving' ? OVERVIEW_INCOME_COLOR : OVERVIEW_PALETTE[i % OVERVIEW_PALETTE.length];
+        const subs = finish([...category.subs.values()]);
+        subs.forEach(sub => { sub.color = category.color; });
+        // A single sub-category with the category's own name adds no level.
+        const redundant = subs.length === 1 && subs[0].key === category.key;
+        category.subs = redundant ? [] : subs;
+    });
+    return tree;
+}
+
+// Keeps overview state valid for the current data and derives the KPI scope from it.
+function syncOverview() {
+    const ctx = overviewContext();
+    if (overview.monthYear !== ctx.year) {
+        overview.monthYear = ctx.year;
+        overview.month = ctx.lastMonth;
+    } else if (overview.month !== null) {
+        overview.month = Math.min(Math.max(overview.month, 1), ctx.lastMonth);
+    }
+    _ovCtx = ctx;
+    _ovTree = buildOverviewTree(ctx);
+    if (!_ovTree.some(c => c.key === overview.category)) {
+        overview.category = _ovTree.length ? _ovTree[0].key : null;
+        overview.scoped = false;
+        overview.level = 1;
+    }
+    chartFilters = overview.scoped
+        ? { monthKey: null, typeKey: overview.category, typeLevel: 'Type', kind: overviewKind }
+        : { monthKey: null, typeKey: null, typeLevel: null, kind: null };
+}
+
+function overviewPeriodValue(node) {
+    return overview.month === null ? node.total : node.months[overview.month - 1];
+}
+
+// Rows are ordered by year total unless sorted by their share of the selected period.
+function sortOverviewNodes(nodes) {
+    if (!overview.sort) return nodes;
+    const dir = overview.sort === 'asc' ? 1 : -1;
+    return [...nodes].sort((a, b) =>
+        dir * (overviewPeriodValue(a) - overviewPeriodValue(b)) || a.name.localeCompare(b.name));
+}
+
+function toggleOverviewSort() {
+    overview.sort = overview.sort === null ? 'desc' : overview.sort === 'desc' ? 'asc' : null;
+    renderOverview();
+}
+
+// Compares the selected month with the row's year-to-date average month
+// (completed months only, so the month in progress doesn't dilute it).
+function overviewDelta(node, month) {
+    if (month === null) return null;
+    const months = Math.max(_ovCtx.inProgress ? _ovCtx.lastMonth - 1 : _ovCtx.lastMonth, 1);
+    const average = node.months.slice(0, months).reduce((s, v) => s + v, 0) / months;
+    if (!(average > 0)) return null;
+    const value = node.months[month - 1];
+    if (value === 0) return { dir: 'down', text: '↓ no spend' };
+    const pct = Math.round((value / average - 1) * 100);
+    const up = value > average;
+    return { dir: up ? 'up' : 'down', text: `${up ? '↑' : '↓'} ${Math.abs(pct)}%` };
+}
+
+function formatOverviewAmount(value) {
+    const shown = Number((toDisplay(value) / 1000).toFixed(1));
+    return `${shown === 0 ? '0.0' : shown.toFixed(1)}k`;
+}
+
+function overviewSparkHtml(node) {
+    const max = Math.max(...node.months, 0);
+    const lit = overview.month ?? _ovCtx.lastMonth;
+    const bars = node.months.map((value, i) => {
+        const height = value > 0 && max > 0 ? Math.max(2, (value / max) * 28) : 1;
+        const month = i + 1;
+        const cls = `sm${month === lit ? ' on' : ''}${month > _ovCtx.lastMonth ? ' future' : ''}`;
+        return `<g class="${cls}" data-month="${month}"><rect class="sb" x="${i * 10 + 1.5}" y="${(30 - height).toFixed(1)}" width="7" height="${height.toFixed(1)}"/>`
+            + `<rect class="sh" x="${i * 10}" y="0" width="10" height="30"/></g>`;
+    });
+    return `<svg class="ov-spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true" focusable="false">${bars.join('')}</svg>`;
+}
+
+function overviewRowHtml(col, index, node, pct, barMax, selected) {
+    const delta = overviewDelta(node, overview.month);
+    const label = escHtml(node.name);
+    // Bars are scaled so the largest share in the column fills the available width.
+    const fill = barMax > 0 ? Math.min(Math.max(pct / barMax, 0), 1) * 100 : 0;
+    return `<button type="button" class="ov-row" data-col="${col}" data-index="${index}" style="--c:${node.color}"${selected ? ' aria-current="true"' : ''}>`
+        + `<span class="ov-dot" aria-hidden="true"></span>`
+        + `<span class="ov-name"><span class="ov-label" title="${label}">${label}</span>`
+        + `<span class="ov-share"><span class="ov-bar"><i style="width:${fill.toFixed(1)}%"></i></span>`
+        + `<span class="ov-pct">${pct.toFixed(1)}%</span></span></span>`
+        + overviewSparkHtml(node)
+        + `<span class="ov-delta ${delta ? delta.dir : ''}">${delta ? delta.text : ''}</span>`
+        + `<span class="ov-amt">${formatOverviewAmount(overviewPeriodValue(node))}</span></button>`;
+}
+
+function overviewPeriodLabel() {
+    return overview.month === null ? String(_ovCtx.year) : `${OV_MONTH_NAMES[overview.month - 1]} ${_ovCtx.year}`;
+}
+
+function renderOverview() {
+    if (!_ovCtx) return;
+    const ctx = _ovCtx;
+    const month = overview.month;
+    const shownMonth = month ?? ctx.lastMonth;
+
+    document.getElementById('ovMonth').textContent = OV_MONTH_NAMES[shownMonth - 1];
+    document.getElementById('ovMonth').setAttribute('aria-pressed', String(month !== null));
+    document.getElementById('ovYear').setAttribute('aria-pressed', String(month === null));
+    document.getElementById('ovPrev').disabled = month === null || month <= 1;
+    document.getElementById('ovNext').disabled = month === null || month >= ctx.lastMonth;
+
+    const periodTotal = _ovTree.reduce((s, c) => s + overviewPeriodValue(c), 0);
+    const shareOf = (node, total) => (total ? (overviewPeriodValue(node) / total) * 100 : 0);
+    const left = document.getElementById('ovLeftRows');
+    document.getElementById('ovPanel').setAttribute('data-level', String(overview.level));
+    _ovCategoryNodes = sortOverviewNodes(_ovTree);
+    const sortLabel = overview.sort === 'asc' ? '% ↑' : overview.sort === 'desc' ? '% ↓' : '%';
+    ['ovSortLeft', 'ovSortRight'].forEach(id => {
+        const button = document.getElementById(id);
+        button.textContent = sortLabel;
+        button.setAttribute('aria-pressed', String(overview.sort !== null));
+    });
+    const leftMax = Math.max(..._ovTree.map(c => shareOf(c, periodTotal)), 0);
+    left.innerHTML = _ovTree.length
+        ? _ovCategoryNodes.map((c, i) => overviewRowHtml('left', i, c, shareOf(c, periodTotal), leftMax, c.key === overview.category)).join('')
+        : '<p class="ov-empty">No data</p>';
+
+    const selected = _ovTree.find(c => c.key === overview.category) || null;
+    _ovSubNodes = selected ? sortOverviewNodes(selected.subs) : [];
+    document.getElementById('ovRightName').textContent = selected ? selected.name : '';
+    const allTx = document.getElementById('ovAllTx');
+    allTx.textContent = selected ? `All ${selected.name} transactions` : '';
+    allTx.style.display = selected ? '' : 'none';
+    const parentValue = selected ? overviewPeriodValue(selected) : 0;
+    const right = document.getElementById('ovRightRows');
+    if (!selected) right.innerHTML = '';
+    else if (!_ovSubNodes.length) {
+        right.innerHTML = `<p class="ov-empty">No sub-categories. Use “All ${escHtml(selected.name)} transactions” to see the transactions.</p>`;
+    } else {
+        const rightMax = Math.max(..._ovSubNodes.map(s => shareOf(s, parentValue)), 0);
+        right.innerHTML = _ovSubNodes.map((s, i) =>
+            overviewRowHtml('right', i, s, shareOf(s, parentValue), rightMax, false)).join('');
+    }
+}
+
+function isOverviewMobile() {
+    return typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(OV_MOBILE_QUERY).matches;
+}
+
+function selectOverviewMonth(month) {
+    if (!_ovCtx) return;
+    overview.month = month === null ? _ovCtx.lastMonth : month;
+    closeDrawer();
+    renderOverview();
+}
+
+function selectOverviewYear() {
+    overview.month = null;
+    closeDrawer();
+    renderOverview();
+}
+
+function stepOverviewMonth(delta) {
+    if (!_ovCtx || overview.month === null) return;
+    const next = overview.month + delta;
+    if (next < 1 || next > _ovCtx.lastMonth) return;
+    selectOverviewMonth(next);
+}
+
+// Clicking a sparkline bar selects its month; clicking the selected month again returns to Year.
+function toggleOverviewBarMonth(month) {
+    if (!_ovCtx || month < 1 || month > _ovCtx.lastMonth) return;
+    if (overview.month === month) selectOverviewYear();
+    else selectOverviewMonth(month);
+}
+
+function selectOverviewCategory(index) {
+    const category = _ovCategoryNodes[index];
+    if (!category) return;
+    overview.category = category.key;
+    overview.scoped = true;
+    overview.level = 2;
+    closeDrawer();
+    renderDashboard();
+    if (isOverviewMobile()) document.getElementById('ovPanel').scrollIntoView?.({ block: 'start' });
+}
+
+function showOverviewLevel(level) {
+    overview.level = level;
+    renderOverview();
+    if (isOverviewMobile()) document.getElementById('ovPanel').scrollIntoView?.({ block: 'start' });
+}
+
+function openOverviewDrawer(category, sub = null) {
+    if (!category || !_ovCtx) return;
+    const sign = overviewKind === 'expense' ? -1 : 1;
+    const rows = filteredData.filter(d =>
+        d.kind === overviewKind
+        && Number(d.Year) === _ovCtx.year
+        && (overview.month === null || Number(d.Month) === overview.month)
+        && d.Type === category.key
+        && (!sub || d.Expense === sub.key));
+    const total = rows.reduce((s, d) => s + sign * d.Amount, 0);
+    const parts = [sub ? category.name : null, overviewPeriodLabel(),
+        `${rows.length} transactions`, formatMoney(toDisplay(total))];
+    openDrawerWith(rows, (sub || category).name, parts.filter(Boolean).join(' · '));
+}
+
+function openOverviewCategoryDrawer() {
+    openOverviewDrawer(_ovTree.find(c => c.key === overview.category));
+}
+
+function overviewTooltipHtml(node, month) {
+    const value = node.months[month - 1];
+    const delta = overviewDelta(node, month);
+    const so = _ovCtx.inProgress && month === _ovCtx.lastMonth ? ' (so far)' : '';
+    return `<div class="ov-tt-month">${OV_MONTH_NAMES[month - 1]}${so}</div>`
+        + `<div class="ov-tt-amount">${value === 0 ? 'No spending' : formatMoney(toDisplay(value))}</div>`
+        + (delta ? `<div class="ov-delta ${delta.dir}">${delta.text}</div>` : '');
+}
+
+function overviewNodeForRow(row) {
+    const list = row.dataset.col === 'left' ? _ovCategoryNodes : _ovSubNodes;
+    return list[Number(row.dataset.index)];
+}
+
+function hideOverviewTooltip() {
+    document.getElementById('ovTooltip').classList.remove('show');
+}
+
+function showOverviewTooltip(e) {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    if (!window.matchMedia('(hover: hover)').matches) return;
+    const bar = e.target.closest?.('.sm');
+    const row = bar && bar.closest('.ov-row');
+    const node = row && overviewNodeForRow(row);
+    const month = bar ? Number(bar.dataset.month) : 0;
+    if (!node || month > _ovCtx.lastMonth) { hideOverviewTooltip(); return; }
+    const tip = document.getElementById('ovTooltip');
+    tip.innerHTML = overviewTooltipHtml(node, month);
+    tip.classList.add('show');
+    const gap = 14, edge = 8;
+    const { width, height } = tip.getBoundingClientRect();
+    let x = e.clientX + gap;
+    let y = e.clientY + gap;
+    if (x + width > window.innerWidth - edge) x = e.clientX - width - gap;
+    if (y + height > window.innerHeight - edge) y = e.clientY - height - gap;
+    tip.style.left = `${Math.max(edge, x)}px`;
+    tip.style.top = `${Math.max(edge, y)}px`;
+}
+
+function onOverviewPanelClick(e) {
+    const bar = e.target.closest('.sm');
+    if (bar) {
+        toggleOverviewBarMonth(Number(bar.dataset.month));
+        return;
+    }
+    const row = e.target.closest('.ov-row');
+    const node = row && overviewNodeForRow(row);
+    if (!node) return;
+    if (row.dataset.col === 'left') selectOverviewCategory(Number(row.dataset.index));
+    else openOverviewDrawer(_ovTree.find(c => c.key === overview.category), node);
+}
+
+// Switching between the mobile and desktop layouts starts over at level 1.
+function onOverviewLayoutChange() {
+    overview.level = 1;
+    closeDrawer();
+    hideOverviewTooltip();
+    renderOverview();
+}
+
+function initOverview() {
+    const panel = document.getElementById('ovPanel');
+    panel.addEventListener('click', onOverviewPanelClick);
+    panel.addEventListener('pointermove', showOverviewTooltip);
+    panel.addEventListener('pointerleave', hideOverviewTooltip);
+    window.addEventListener('scroll', hideOverviewTooltip, { passive: true, capture: true });
+    document.addEventListener('mouseleave', hideOverviewTooltip);
+    window.matchMedia(OV_MOBILE_QUERY).addEventListener('change', onOverviewLayoutChange);
+}
+
+// =====================================================
 //  DASHBOARD CROSS-FILTER
 // =====================================================
 function getChartData(skipMonth = false, skipType = false) {
@@ -883,375 +1241,6 @@ function getChartData(skipMonth = false, skipType = false) {
         }
         return true;
     });
-}
-
-function toggleMonthFilter(monthKey) {
-    chartFilters.monthKey = chartFilters.monthKey === monthKey ? null : monthKey;
-    renderDashboard();
-}
-
-function toggleTypeFilter(label, kind, level) {
-    if (chartFilters.typeKey === label && chartFilters.kind === kind) {
-        chartFilters.typeKey = null; chartFilters.kind = null; chartFilters.typeLevel = null;
-    } else {
-        chartFilters.typeKey = label; chartFilters.kind = kind; chartFilters.typeLevel = level;
-    }
-    renderDashboard();
-}
-
-
-// Distinct colour palette for pie slices (12 colours, cycles for more)
-const PIE_PALETTE = [
-    '#ef4444','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899',
-    '#14b8a6','#f97316','#84cc16','#06b6d4','#a855f7','#eab308',
-];
-
-// =====================================================
-//  DASHBOARD PIE CHART
-// =====================================================
-function toggleChartsKind(kind) {
-    pieKind            = kind;
-    monthlyHeatmapKind = kind;
-    monthlyDrillType   = null;
-    drillDown          = { expenses: null, savings: null };
-    chartFilters.typeKey = null; chartFilters.kind = null; chartFilters.typeLevel = null;
-    document.querySelectorAll('.charts-kind-btn').forEach(b =>
-        b.classList.toggle('active', b.dataset.kind === kind)
-    );
-
-    // Auto-drill into subcategories when switching to Income if there is only one Type
-    if (kind === 'saving') {
-        const incomeBase  = getChartData(false, true).filter(d => d.kind === 'saving');
-        const incomeTypes = [...new Set(incomeBase.map(d => d.Type))];
-        if (incomeTypes.length === 1) {
-            drillDown.savings  = incomeTypes[0];
-            monthlyDrillType   = incomeTypes[0];
-        }
-    }
-
-    renderPieChart();
-    renderMonthlyChart();
-}
-
-// Keep individual functions as thin wrappers for back-compat
-function togglePieKind(kind)            { toggleChartsKind(kind); }
-function toggleMonthlyHeatmapKind(kind) { toggleChartsKind(kind); }
-
-function resetPieDrill() {
-    const which = pieKind === 'expense' ? 'expenses' : 'savings';
-    resetDrillDown(which);
-}
-
-function renderPieChart() {
-    const canvas = document.getElementById('pieChart');
-    if (charts.pie) { charts.pie.destroy(); charts.pie = null; }
-    const isExp    = pieKind === 'expense';
-    const base     = getChartData(false, true).filter(d => d.kind === pieKind);
-    const drillKey = isExp ? 'expenses' : 'savings';
-    const drilled  = drillDown[drillKey];
-
-    let groupRows, groupField, title, isDrilled;
-    if (drilled) {
-        groupRows  = base.filter(d => d.Type === drilled);
-        groupField = 'Expense';
-        title      = isExp ? `💸 Expenses › ${drilled}` : `💰 Income › ${drilled}`;
-        isDrilled  = true;
-        document.getElementById('breadcrumbPie').style.display   = 'flex';
-        document.getElementById('breadcrumbPieType').textContent = drilled;
-    } else {
-        groupRows  = base;
-        groupField = 'Type';
-        title      = isExp ? '💸 Expenses by Type' : '💰 Income by Type';
-        isDrilled  = false;
-        document.getElementById('breadcrumbPie').style.display = 'none';
-    }
-    document.getElementById('pieChartTitle').textContent = title;
-    document.getElementById('pieChartBox').classList.toggle(
-        'filtered', !!chartFilters.typeKey && chartFilters.kind === pieKind);
-
-    // Aggregate by group field
-    const map = {};
-    groupRows.forEach(d => {
-        const k = d[groupField];
-        map[k] = (map[k] || 0) + (d.kind === 'expense' ? -d.Amount : d.Amount);
-    });
-    const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
-    const labels  = entries.map(e => e[0]);
-    const values  = entries.map(e => toDisplay(e[1]));
-
-    if (!labels.length) return;
-
-    const bgColors     = labels.map((_, i) => PIE_PALETTE[i % PIE_PALETTE.length] + 'cc');
-    const borderColors = labels.map((_, i) => PIE_PALETTE[i % PIE_PALETTE.length]);
-
-    const pieSliceLabelPlugin = {
-        id: 'pieSliceLabel',
-        afterDraw(chart) {
-            const { ctx, data } = chart;
-            const ds    = data.datasets[0];
-            const total = ds.data.reduce((a, b) => a + b, 0);
-            const meta  = chart.getDatasetMeta(0);
-            ctx.save();
-            meta.data.forEach((arc, i) => {
-                const val = ds.data[i];
-                if (!val) return;
-                const pct      = (val / total) * 100;
-                const midAngle = (arc.startAngle + arc.endAngle) / 2;
-                const cx = arc.x, cy = arc.y;
-                const outerR = arc.outerRadius, innerR = arc.innerRadius;
-
-                // ── % text inside the slice ──────────────────
-                if (pct >= 3.5) {
-                    const r  = (outerR + innerR) / 2;
-                    const ix = cx + Math.cos(midAngle) * r;
-                    const iy = cy + Math.sin(midAngle) * r;
-                    ctx.font         = 'bold 11px system-ui,sans-serif';
-                    ctx.fillStyle    = '#ffffff';
-                    ctx.textAlign    = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(`${pct.toFixed(1)}%`, ix, iy);
-                }
-
-                // ── label outside with leader line ───────────
-                if (pct > 7) {
-                    const lx1 = cx + Math.cos(midAngle) * (outerR + 6);
-                    const ly1 = cy + Math.sin(midAngle) * (outerR + 6);
-                    const lx2 = cx + Math.cos(midAngle) * (outerR + 20);
-                    const ly2 = cy + Math.sin(midAngle) * (outerR + 20);
-                    const isRight = Math.cos(midAngle) >= 0;
-                    const textX = lx2 + (isRight ? 5 : -5);
-
-                    ctx.strokeStyle = ds.borderColor[i];
-                    ctx.lineWidth   = 1.2;
-                    ctx.beginPath();
-                    ctx.moveTo(lx1, ly1);
-                    ctx.lineTo(lx2, ly2);
-                    ctx.stroke();
-
-                    ctx.font         = '11px system-ui,sans-serif';
-                    ctx.fillStyle    = chartTextColor();
-                    ctx.textAlign    = isRight ? 'left' : 'right';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(data.labels[i], textX, ly2);
-                }
-            });
-            ctx.restore();
-        }
-    };
-
-    charts.pie = new Chart(canvas, {
-        type: 'doughnut',
-        data: {
-            labels,
-            datasets: [{
-                data: values,
-                backgroundColor: bgColors,
-                borderColor: borderColors,
-                borderWidth: 2,
-                hoverOffset: 10,
-            }]
-        },
-        plugins: [pieSliceLabelPlugin],
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: '38%',
-            layout: { padding: { left: 90, right: 90, top: 30, bottom: 30 } },
-            onClick(evt, elements) {
-                if (!elements.length) return;
-                const clicked = labels[elements[0].index];
-                if (!isDrilled) {
-                    drillDown[drillKey] = clicked;
-                    toggleTypeFilter(clicked, pieKind, 'Type');
-                    openDrawerForType(clicked, pieKind, 'Type', base);
-                } else {
-                    toggleTypeFilter(clicked, pieKind, 'Expense');
-                    openDrawerForType(clicked, pieKind, 'Expense',
-                        base.filter(d => d.Type === drilled));
-                }
-            },
-            onHover(e) { e.native.target.style.cursor = 'pointer'; },
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    callbacks: {
-                        label(ctx) {
-                            const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
-                            const pct   = total > 0 ? ((ctx.parsed / total) * 100).toFixed(1) : '0';
-                            return ` ${ctx.label}: ${formatMoney(ctx.parsed)} (${pct}%)`;
-                        }
-                    }
-                }
-            }
-        }
-    });
-}
-
-function resetDrillDown(which) {
-    drillDown[which]       = null;
-    chartFilters.typeKey   = null;
-    chartFilters.kind      = null;
-    chartFilters.typeLevel = null;
-    closeDrawer();
-    renderDashboard();
-}
-
-function drillMonthlyHeatmap(catIdx) {
-    const cat = _monthlyCategories[catIdx];
-    monthlyDrillType       = cat;
-    chartFilters.typeKey   = cat;
-    chartFilters.kind      = monthlyHeatmapKind;
-    chartFilters.typeLevel = 'Type';
-    closeDrawer();
-    renderDashboard();
-    if (monthlyHeatmapKind === 'expense') openExpensesTrendModal();
-    else openIncomeTrendModal();
-}
-
-function resetMonthlyDrill() {
-    monthlyDrillType       = null;
-    chartFilters.typeKey   = null;
-    chartFilters.kind      = null;
-    chartFilters.typeLevel = null;
-    renderDashboard();
-}
-
-function renderMonthlyChart() {
-    const container = document.getElementById('monthlyHeatmapContainer');
-    const base = getChartData(true, true).filter(d => d.kind === monthlyHeatmapKind);
-
-    // Update breadcrumb visibility
-    const bc = document.getElementById('monthlyHeatmapBreadcrumb');
-    if (monthlyDrillType) {
-        bc.style.display = 'flex';
-        document.getElementById('monthlyDrillLabel').textContent = monthlyDrillType;
-    } else {
-        bc.style.display = 'none';
-    }
-
-    if (!base.length) {
-        container.innerHTML = '<p style="color:var(--text-light);padding:1rem">No data</p>';
-        _monthlyCategories = [];
-        return;
-    }
-
-    const MNAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const months  = [1,2,3,4,5,6,7,8,9,10,11,12];
-    const isExp   = monthlyHeatmapKind === 'expense';
-
-    // Drilled: show Expense sub-categories for the selected Type
-    // Top-level: show Types
-    const drillBase = monthlyDrillType
-        ? base.filter(d => d.Type === monthlyDrillType)
-        : base;
-    const groupField = monthlyDrillType ? 'Expense' : 'Type';
-
-    const catSet = [...new Set(drillBase.map(d => d[groupField]))];
-
-    // Build map: category -> month -> total
-    const map = {};
-    catSet.forEach(c => { map[c] = {}; });
-    drillBase.forEach(d => {
-        const key = d[groupField];
-        map[key][d.Month] = (map[key][d.Month] || 0) + (d.kind === 'expense' ? -d.Amount : d.Amount);
-    });
-
-    // Sort by grand total descending
-    catSet.sort((a, b) => {
-        const tA = months.reduce((s, m) => s + (map[a][m] || 0), 0);
-        const tB = months.reduce((s, m) => s + (map[b][m] || 0), 0);
-        return tB - tA;
-    });
-
-    _monthlyCategories = catSet;
-
-    const rowHeader = monthlyDrillType ? 'Sub-Category' : 'Category';
-    let html = `<table class="heatmap-table monthly-heatmap">
-        <thead><tr>
-            <th class="row-header">${rowHeader}</th>
-            ${months.map(m => `<th>${MNAMES[m-1]}</th>`).join('')}
-        </tr></thead><tbody>`;
-
-    const monthTotals = months.map(m =>
-        catSet.reduce((s, c) => s + (map[c][m] || 0), 0)
-    );
-    // Use one colour domain for every numeric cell, including the totals row.
-    const allNonZero = [
-        ...catSet.flatMap(c => months.map(m => map[c][m] || 0)),
-        ...monthTotals
-    ].filter(v => v > 0);
-    const globalMax = Math.max(...allNonZero, 1);
-    const globalMin = allNonZero.length ? Math.min(...allNonZero) : 0;
-
-    function heatmapCellStyle(value) {
-        const t   = (value - globalMin) / (globalMax - globalMin || 1);
-        const a   = 0.18 + t * 0.82;
-        const bg  = isExp
-            ? `rgba(239,68,68,${a.toFixed(2)})`
-            : `rgba(16,185,129,${a.toFixed(2)})`;
-        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const fg  = isDark || t > 0.55 ? '#ffffff' : '#1e293b';
-        return `background:${bg};color:${fg}`;
-    }
-
-    catSet.forEach((cat, catIdx) => {
-        // Row labels select a category; their cells still open transaction details.
-        const rowClick = monthlyDrillType
-            ? `openMonthlyRowDrawer(${catIdx})`
-            : `drillMonthlyHeatmap(${catIdx})`;
-        const rowTitle = monthlyDrillType ? '' : ` title="Click to drill into ${cat}"`;
-        const rowIcon  = monthlyDrillType ? '' : ' <span style="font-size:0.7rem;opacity:0.6">▶</span>';
-
-        html += `<tr><td class="row-label" onclick="${rowClick}" style="cursor:pointer"${rowTitle}>${cat}${rowIcon}</td>`;
-
-        months.forEach(m => {
-            const val = map[cat][m];
-            if (!val) {
-                html += `<td class="empty-cell">—</td>`;
-            } else {
-                const disp = iFormatShort(val, globalFilters.currency);
-                const tip  = `${cat} — ${MNAMES[m-1]}: ${formatMoney(toDisplay(val))}`;
-                html += `<td style="${heatmapCellStyle(val)};cursor:pointer" title="${tip}"
-                    onclick="openDrawerFromMonthlyHeatmap(${catIdx},${m})">${disp}</td>`;
-            }
-        });
-        html += `</tr>`;
-    });
-
-    // Totals row
-    html += `<tr class="heatmap-totals-row"><td class="row-label row-totals-label">Total</td>`;
-    months.forEach((m, mi) => {
-        const val = monthTotals[mi];
-        html += val
-            ? `<td class="heatmap-totals-cell" style="${heatmapCellStyle(val)}">${iFormatShort(val, globalFilters.currency)}</td>`
-            : `<td class="heatmap-totals-cell">—</td>`;
-    });
-    html += `</tr>`;
-
-    html += `</tbody></table>`;
-    container.innerHTML = html;
-}
-
-function openDrawerFromMonthlyHeatmap(catIdx, month) {
-    const MNAMES   = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const category = _monthlyCategories[catIdx];
-    const base     = getChartData(true, false).filter(d => d.kind === monthlyHeatmapKind);
-    const field    = monthlyDrillType ? 'Expense' : 'Type';
-    const rows     = base.filter(d => d[field] === category && d.Month === month
-        && (!monthlyDrillType || d.Type === monthlyDrillType));
-    const icon     = monthlyHeatmapKind === 'expense' ? '💸' : '💰';
-    openDrawerWith(rows, `${icon} ${category} — ${MNAMES[month-1]}`, `${rows.length} transactions`);
-}
-
-function openMonthlyRowDrawer(catIdx) {
-    const category = _monthlyCategories[catIdx];
-    chartFilters.typeKey   = category;
-    chartFilters.kind      = monthlyHeatmapKind;
-    chartFilters.typeLevel = monthlyDrillType ? 'Expense' : 'Type';
-    closeDrawer();
-    renderDashboard();
-    if (monthlyHeatmapKind === 'expense') openExpensesTrendModal();
-    else openIncomeTrendModal();
 }
 
 
@@ -1318,16 +1307,6 @@ function openDrawerWith(rows, title, subtitle) {
     renderDrawerTable();
     document.getElementById('drawerOverlay').classList.add('open');
     document.getElementById('transactionDrawer').classList.add('open');
-}
-
-function openDrawerForType(label, kind, level, sourceRows) {
-    const rows = sourceRows.filter(d =>
-        level === 'Expense' ? d.Expense === label : d.Type === label
-    );
-    openDrawerWith(rows,
-        kind === 'expense' ? `💸 ${label}` : `💰 ${label}`,
-        `${level}: ${label} · ${rows.length} transactions`
-    );
 }
 
 function closeDrawer() {
@@ -2641,6 +2620,16 @@ function renderHighlightsSavingsChart(rows, selectedYears, currency) {
         };
         new ResizeObserver(updateHeaderHeight).observe(header);
         updateHeaderHeight();
+        const subtabBar = document.querySelector('.home-subtab-bar');
+        const updateSubtabHeight = () => {
+            const bar = getComputedStyle(subtabBar).display === 'contents'
+                ? subtabBar.querySelector('.investment-subtabs') : subtabBar;
+            document.documentElement.style.setProperty('--home-subtab-height', `${bar.getBoundingClientRect().height}px`);
+        };
+        new ResizeObserver(updateSubtabHeight).observe(subtabBar);
+        window.addEventListener('resize', updateSubtabHeight);
+        updateSubtabHeight();
+        initOverview();
         const monthlyLayoutObserver = new ResizeObserver(scheduleMonthlyPageSize);
         for (const selector of ['.home-subtab-bar', '.monthly-view-kpis', '.monthly-view-toolbar', '#monthlyPagination', '#transactionInsertDate']) {
             monthlyLayoutObserver.observe(document.querySelector(selector));
