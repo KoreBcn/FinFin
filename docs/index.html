@@ -12,7 +12,7 @@
     <link rel="alternate icon" href="icons/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <title>MollerupFin</title>
-    <link rel="stylesheet" href="styles.css?v=93">
+    <link rel="stylesheet" href="styles.css?v=96">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 </head>
@@ -309,19 +309,18 @@
                     <div class="ms-panel" id="yearMsPanel"></div>
                 </div>
             </div>
+            <div class="ov-period" id="ovPeriod">
+                <div class="ov-stepper" role="group" aria-label="Month or year">
+                    <button type="button" id="ovPrev" aria-label="Previous period" onclick="stepOverviewMonth(-1)">‹</button>
+                    <button type="button" id="ovMonth" aria-live="polite" onclick="selectOverviewMonth(null)"></button>
+                    <button type="button" id="ovNext" aria-label="Next period" onclick="stepOverviewMonth(1)">›</button>
+                </div>
+            </div>
             <div class="filter-group">
                 <div class="toggle-group" id="currencyToggle" role="group" aria-label="Currency">
                     <button type="button" class="toggle-btn active" data-value="DKK" aria-label="Danish kroner" aria-pressed="true" title="Danish kroner">kr</button>
                     <button type="button" class="toggle-btn" data-value="EUR" aria-label="Euros" aria-pressed="false" title="Euros">€</button>
                 </div>
-            </div>
-            <div class="ov-period" id="ovPeriod">
-                <div class="ov-stepper" role="group" aria-label="Month">
-                    <button type="button" id="ovPrev" aria-label="Previous month" onclick="stepOverviewMonth(-1)">‹</button>
-                    <button type="button" id="ovMonth" aria-pressed="true" onclick="selectOverviewMonth(null)"></button>
-                    <button type="button" id="ovNext" aria-label="Next month" onclick="stepOverviewMonth(1)">›</button>
-                </div>
-                <button type="button" id="ovYear" class="ov-year" aria-pressed="false" onclick="selectOverviewYear()">Year</button>
             </div>
             <div class="filter-group">
                 <div class="toggle-group" role="group" aria-label="Overview type">
@@ -778,7 +777,7 @@
 <script src="investments.js?v=37"></script>
 <script src="mortgage-simulator.js?v=11"></script>
 <script src="house.js?v=22"></script>
-<script src="app.js?v=40"></script>
+<script src="app.js?v=41"></script>
     <script>
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     </script>

@@ -52,6 +52,9 @@ its review message counts pending items across all years and toggles the review 
 Edits in this view are saved in bulk. The number of rows per page adjusts to
 the available screen height.
 
+In Expenses Overview, the period arrows step through January to December and
+then Year. Select the displayed period to return to the current or latest month.
+
 The `Anna Skat return` and `Carlos Skat return` sub-categories are always shown
 as income, including negative adjustments. Other transactions retain their
 usual sign and category classification.

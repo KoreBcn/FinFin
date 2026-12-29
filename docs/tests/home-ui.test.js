@@ -323,7 +323,14 @@ test('overview period control steps within the year and bars toggle back to Year
     const { context, elements } = setupOverview(overviewRows);
 
     assert.equal(vm.runInContext('overview.month', context), 12);
+    assert.equal(elements.get('ovNext').disabled, false);
+    vm.runInContext('stepOverviewMonth(1)', context);
+    assert.equal(vm.runInContext('overview.month', context), null);
+    assert.equal(elements.get('ovMonth').textContent, 'Year');
     assert.equal(elements.get('ovNext').disabled, true);
+    assert.equal(elements.get('ovPrev').disabled, false);
+    vm.runInContext('stepOverviewMonth(-1)', context);
+    assert.equal(vm.runInContext('overview.month', context), 12);
     vm.runInContext('stepOverviewMonth(-1)', context);
     assert.equal(vm.runInContext('overview.month', context), 11);
     assert.equal(elements.get('ovMonth').textContent, 'Nov');
@@ -332,13 +339,35 @@ test('overview period control steps within the year and bars toggle back to Year
     assert.equal(vm.runInContext('overview.month', context), 3);
     vm.runInContext('toggleOverviewBarMonth(3)', context);
     assert.equal(vm.runInContext('overview.month', context), null);
-    assert.equal(elements.get('ovPrev').disabled, true);
-    assert.equal(elements.get('ovYear').attributes['aria-pressed'], 'true');
+    assert.equal(elements.get('ovPrev').disabled, false);
+    assert.equal(elements.get('ovMonth').textContent, 'Year');
     vm.runInContext('toggleOverviewBarMonth(1); stepOverviewMonth(-1)', context);
     assert.equal(vm.runInContext('overview.month', context), 1);
     assert.equal(elements.get('ovPrev').disabled, true);
     vm.runInContext('selectOverviewMonth(null)', context);
     assert.equal(vm.runInContext('overview.month', context), 12);
+});
+
+test('allows future months through December before the current-year view', () => {
+    const { context, elements } = setupOverview(overviewRows);
+    vm.runInContext(`
+        overviewContext = () => realOverviewContext(new Date(2026, 2, 10));
+        overview.monthYear = null;
+        renderDashboard();
+        stepOverviewMonth(1);
+        renderDashboard();
+    `, context);
+    assert.equal(vm.runInContext('overview.month', context), 4);
+    assert.equal(elements.get('ovMonth').textContent, 'Apr');
+    assert.equal(vm.runInContext('overviewDelta({months: Array(12).fill(100)}, 4)', context), null);
+    vm.runInContext('for (let i = 0; i < 9; i++) stepOverviewMonth(1)', context);
+    assert.equal(vm.runInContext('overview.month', context), null);
+    assert.equal(elements.get('ovMonth').textContent, 'Year');
+    vm.runInContext('stepOverviewMonth(-1); renderDashboard()', context);
+    assert.equal(vm.runInContext('overview.month', context), 12);
+    assert.equal(elements.get('ovMonth').textContent, 'Dec');
+    vm.runInContext('selectOverviewMonth(null)', context);
+    assert.equal(vm.runInContext('overview.month', context), 3);
 });
 
 test('overview year filter keeps compact labels and accessible selection details', () => {

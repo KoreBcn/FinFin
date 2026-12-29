@@ -954,7 +954,7 @@ function syncOverview() {
         overview.monthYear = ctx.year;
         overview.month = ctx.lastMonth;
     } else if (overview.month !== null) {
-        overview.month = Math.min(Math.max(overview.month, 1), ctx.lastMonth);
+        overview.month = Math.min(Math.max(overview.month, 1), 12);
     }
     _ovCtx = ctx;
     _ovTree = buildOverviewTree(ctx);
@@ -989,6 +989,7 @@ function toggleOverviewSort() {
 // (completed months only, so the month in progress doesn't dilute it).
 function overviewDelta(node, month) {
     if (month === null) return null;
+    if (_ovCtx.inProgress && month > _ovCtx.lastMonth) return null;
     const months = Math.max(_ovCtx.inProgress ? _ovCtx.lastMonth - 1 : _ovCtx.lastMonth, 1);
     const average = node.months.slice(0, months).reduce((s, v) => s + v, 0) / months;
     if (!(average > 0)) return null;
@@ -1040,16 +1041,13 @@ function renderOverview() {
     if (!_ovCtx) return;
     const ctx = _ovCtx;
     const month = overview.month;
-    const shownMonth = month ?? ctx.lastMonth;
-
     const monthButton = document.getElementById('ovMonth');
-    const monthName = OV_MONTH_NAMES[shownMonth - 1];
-    monthButton.textContent = monthName.slice(0, 3);
+    const monthName = month === null ? 'Year' : OV_MONTH_NAMES[month - 1];
+    monthButton.textContent = month === null ? monthName : monthName.slice(0, 3);
     monthButton.setAttribute('aria-label', monthName);
-    monthButton.setAttribute('aria-pressed', String(month !== null));
-    document.getElementById('ovYear').setAttribute('aria-pressed', String(month === null));
-    document.getElementById('ovPrev').disabled = month === null || month <= 1;
-    document.getElementById('ovNext').disabled = month === null || month >= ctx.lastMonth;
+    monthButton.title = `Select ${OV_MONTH_NAMES[ctx.lastMonth - 1]}`;
+    document.getElementById('ovPrev').disabled = month === 1;
+    document.getElementById('ovNext').disabled = month === null;
 
     const periodTotal = _ovTree.reduce((s, c) => s + overviewPeriodValue(c), 0);
     const shareOf = (node, total) => (total ? (overviewPeriodValue(node) / total) * 100 : 0);
@@ -1103,9 +1101,14 @@ function selectOverviewYear() {
 }
 
 function stepOverviewMonth(delta) {
-    if (!_ovCtx || overview.month === null) return;
+    if (!_ovCtx) return;
+    if (overview.month === null) {
+        if (delta === -1) selectOverviewMonth(12);
+        return;
+    }
     const next = overview.month + delta;
-    if (next < 1 || next > _ovCtx.lastMonth) return;
+    if (next === 13) { selectOverviewYear(); return; }
+    if (next < 1 || next > 12) return;
     selectOverviewMonth(next);
 }
 
