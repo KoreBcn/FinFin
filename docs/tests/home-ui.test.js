@@ -240,6 +240,24 @@ test('Transactions editor includes every year in the selected account scope', ()
     assert.equal(vm.runInContext('getMonthlyViewScopeRows().length', context), 8);
 });
 
+test('classifies both Skat return sub-categories as income, including negative adjustments', () => {
+    const { context } = setup();
+    vm.runInContext(`
+        rawData = [
+            { expense: 'Anna Skat return', amount: -100, category: '💰 Income', transaction_date: '2025-03-01' },
+            { expense: 'carlos  SKAT return', amount: 250, category: '💰 Income', transaction_date: '2025-04-01' },
+            { expense: 'Anna Skat payment', amount: -50, category: '💰 Income', transaction_date: '2025-05-01' }
+        ].map(supabaseDataToRow);
+        globalFilters.years = [2025];
+        applyGlobalFilters();
+    `, context);
+    assert.deepEqual(Array.from(vm.runInContext('rawData.map(row => row.kind)', context)), ['saving', 'saving', 'expense']);
+    assert.equal(vm.runInContext("filteredData.filter(row => row.kind === 'saving').reduce((sum, row) => sum + row.Amount, 0)", context), 150);
+    assert.equal(vm.runInContext("filteredData.filter(row => row.kind === 'expense').reduce((sum, row) => sum + row.Amount, 0)", context), -50);
+    vm.runInContext("toggleChartsKind('saving')", context);
+    assert.match(vm.runInContext("document.getElementById('ovLeftRows').innerHTML", context), /Income/);
+});
+
 function setupOverview(rows) {
     const { context, elements } = setup();
     context.renderDrawerTable = () => {};
@@ -272,7 +290,8 @@ test('overview shows shares per level and KPIs follow the selected category', ()
     assert.match(left, /width:100\.0%/);
     assert.match(left, /width:66\.7%/);
     assert.doesNotMatch(left, /Review/);
-    assert.equal(elements.get('ovMonth').textContent, 'December');
+    assert.equal(elements.get('ovMonth').textContent, 'Dec');
+    assert.equal(elements.get('ovMonth').attributes['aria-label'], 'December');
     assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(2100)', context).replace(/\s*kr\.$/, ''));
 
     vm.runInContext('selectOverviewCategory(1)', context);
@@ -307,6 +326,8 @@ test('overview period control steps within the year and bars toggle back to Year
     assert.equal(elements.get('ovNext').disabled, true);
     vm.runInContext('stepOverviewMonth(-1)', context);
     assert.equal(vm.runInContext('overview.month', context), 11);
+    assert.equal(elements.get('ovMonth').textContent, 'Nov');
+    assert.equal(elements.get('ovMonth').attributes['aria-label'], 'November');
     vm.runInContext('toggleOverviewBarMonth(3)', context);
     assert.equal(vm.runInContext('overview.month', context), 3);
     vm.runInContext('toggleOverviewBarMonth(3)', context);
@@ -318,6 +339,18 @@ test('overview period control steps within the year and bars toggle back to Year
     assert.equal(elements.get('ovPrev').disabled, true);
     vm.runInContext('selectOverviewMonth(null)', context);
     assert.equal(vm.runInContext('overview.month', context), 12);
+});
+
+test('overview year filter keeps compact labels and accessible selection details', () => {
+    const { context, elements } = setup();
+    vm.runInContext("updateMsTriggerLabel('yearMs', [], 'All Years')", context);
+    assert.equal(elements.get('yearMsTrigger').textContent, 'All ▾');
+    assert.equal(elements.get('yearMsTrigger').attributes['aria-label'], 'Year: All Years');
+    vm.runInContext("updateMsTriggerLabel('yearMs', ['2024', '2025'], 'All Years')", context);
+    assert.equal(elements.get('yearMsTrigger').textContent, '2 yrs ▾');
+    assert.equal(elements.get('yearMsTrigger').attributes['aria-label'], 'Year: 2024, 2025');
+    vm.runInContext("updateMsTriggerLabel('hlYearMs', [], 'All Years')", context);
+    assert.equal(elements.get('hlYearMsTrigger').textContent, 'All Years ▾');
 });
 
 test('overview rows can be sorted by their share of the period', () => {
@@ -431,6 +464,16 @@ test('Transactions editor renders requested columns and row actions without chan
     amount.change();
     assert.equal(vm.runInContext('monthlyViewData[0].Amount', context), 42.5);
     assert.match(vm.runInContext('lastMessage', context), /valid amount/);
+    monthlyCells[3].children[0].value = 'Anna Skat return';
+    monthlyCells[3].children[0].change();
+    amount.value = '-12';
+    amount.change();
+    assert.equal(vm.runInContext('monthlyViewData[0].kind', context), 'saving');
+    monthlyCells[3].children[0].value = 'Food';
+    monthlyCells[3].children[0].change();
+    assert.equal(vm.runInContext('monthlyViewData[0].kind', context), 'expense');
+    amount.value = '42.5';
+    amount.change();
     elements.get('monthlySearch').value = 'anna';
     vm.runInContext("monthlyViewPage = 3; renderDrawerTable('monthly')", context);
     assert.equal(vm.runInContext('monthlyViewFiltered.length', context), 1);
@@ -454,8 +497,13 @@ test('Transactions page size adapts to viewport without losing the current posit
     const body = context.document.getElementById('monthlyTableBody');
     let rowCount = 12;
     body.contains = () => false;
+    body.appendChild = () => {};
     body.querySelectorAll = () => Array.from({ length: rowCount }, () => ({
-        getBoundingClientRect: () => ({ height: 40 })
+        getBoundingClientRect: () => ({ height: 40 }),
+        cloneNode: () => ({
+            classList: { add() {} }, style: {}, remove() {},
+            getBoundingClientRect: () => ({ height: 48 })
+        })
     }));
     context.document.getElementById('tabHome').getBoundingClientRect = () => ({ bottom: rowCount === 12 ? 900 : 780 });
     vm.runInContext(`
@@ -472,8 +520,13 @@ test('Transactions page size adapts to viewport without losing the current posit
     context.window.innerHeight = 1000;
     vm.runInContext('scheduleMonthlyPageSize()', context);
     callback();
-    assert.equal(vm.runInContext('monthlyRowsPerPage', context), 12);
+    assert.equal(vm.runInContext('monthlyRowsPerPage', context), 14);
     assert.equal(vm.runInContext('monthlyViewPage', context), 1);
+    rowCount = 14;
+    context.window.innerHeight = 3000;
+    vm.runInContext('scheduleMonthlyPageSize()', context);
+    callback();
+    assert.equal(vm.runInContext('monthlyRowsPerPage', context), 14);
 });
 
 test('duplicate and delete persist immediately and preserve other pending edits', async () => {

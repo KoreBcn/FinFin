@@ -52,6 +52,10 @@ its review message counts pending items across all years and toggles the review 
 Edits in this view are saved in bulk. The number of rows per page adjusts to
 the available screen height.
 
+The `Anna Skat return` and `Carlos Skat return` sub-categories are always shown
+as income, including negative adjustments. Other transactions retain their
+usual sign and category classification.
+
 ## Investments
 
 Sign in and open **Investments** to load portfolio items and transactions from
@@ -159,29 +163,30 @@ filters. The Mortgage view works on GitHub Pages and the local app.
 The house value starts at 6,100,000 DKK and can be changed in whole kroner. Run
 `db\supabase\house_installments.sql` in the Supabase SQL Editor before using
 this view, including when upgrading an existing installments table. Use the +
-button to add entries: positive amounts are labeled `Bank installment` and
-negative amounts `Interest / Adjustment`. Custom concepts, including an initial
-payment, can be inserted directly in Supabase as described in
+button to add interest, extra installments, extra loans, or other charges.
+Custom concepts, including an initial payment, can be inserted directly in Supabase as described in
 [db/supabase/README.md](db/supabase/README.md). Entries include an insertion
 timestamp. Avoid manually entering a payment already included from bank
-transactions, as both entries would be counted. Only the house value is
-temporary and cleared on sign-out or reload. Mortgage value is the sum of the
-absolute amounts of entries marked as initial payment or mortgage components.
+transactions, as both entries would be counted. Save the house value to share it
+across devices. Mortgage value is the sum of the absolute amounts of entries
+marked as initial payment or mortgage components, minus the signed amounts of
+extra loans and other charges. A negative charge increases the mortgage value.
 Mortgage components are excluded from direct equity payments and total interest;
 the initial payment still counts toward equity. Total interest is the signed sum
-of matching bank interest (including refunds) and negative regular saved entries,
+of matching bank interest (including refunds), manual interest and negative regular saved entries,
 even if a saved adjustment is not actually interest. Equity includes bank
-principal installments and refunds, and regular saved entries and initial payments
-across every page, plus the change in house value from the mortgage value.
+principal installments and refunds, regular saved entries, extra installments and initial payments
+across every page, plus the change in house value from the initial payment and mortgage components.
 Changing mortgage components therefore changes the equity baseline. Negative
-manual adjustments reduce equity; bank interest transactions do not affect equity or debt.
-Debt is the house value minus equity; this is an estimate, not the
+regular or extra installment adjustments reduce equity; bank interest transactions do not affect equity or debt.
+Extra loans and other charges change debt without changing equity, so debt and equity
+do not necessarily add up to the house value. The amounts are estimates, not the
 actual mortgage balance. Hover or focus the house to see the amounts. When
 equity is outside the house value, the diagram is capped and a warning appears
 while the calculated amounts and percentages remain unchanged. The default history
 chart groups all equity-affecting entries by month, carrying balances through
-months without payments. It uses today's house and mortgage values throughout,
-not historical valuations. The cumulative interest line is hidden by default;
+months without payments. It uses today's house value and the initial payment and mortgage
+components throughout; extra loans and other charges apply from their entry dates. The cumulative interest line is hidden by default;
 select **Interest** in the chart legend to show positive interest costs on the
 same scale. Refunds reduce that total. Hover over a month to see its
 contributing entries; use **Installments** to view the table and **Overview** to return to the chart.

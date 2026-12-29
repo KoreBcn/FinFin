@@ -12,7 +12,7 @@
     <link rel="alternate icon" href="icons/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <title>MollerupFin</title>
-    <link rel="stylesheet" href="styles.css?v=89">
+    <link rel="stylesheet" href="styles.css?v=93">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 </head>
@@ -302,27 +302,33 @@
     <div id="tabDashboard" class="tab-panel" role="tabpanel" aria-labelledby="homeDashboardTab" style="display:none">
 
         <!-- Global Filters -->
-        <section class="filters-bar">
-            <div class="filter-group">
-                <label>Year</label>
+        <section class="filters-bar dashboard-filters" aria-label="Overview filters">
+            <div class="filter-group dashboard-year-filter">
                 <div class="ms-wrap" id="yearMsWrap">
-                    <button class="ms-trigger" id="yearMsTrigger" type="button" onclick="toggleMs('yearMs')">All Years ▾</button>
+                    <button class="ms-trigger" id="yearMsTrigger" type="button" aria-label="Year: All Years" onclick="toggleMs('yearMs')">All ▾</button>
                     <div class="ms-panel" id="yearMsPanel"></div>
                 </div>
             </div>
             <div class="filter-group">
-                <label>Currency</label>
-                <div class="toggle-group" id="currencyToggle">
-                    <button class="toggle-btn active" data-value="DKK">DKK</button>
-                    <button class="toggle-btn" data-value="EUR">EUR</button>
+                <div class="toggle-group" id="currencyToggle" role="group" aria-label="Currency">
+                    <button type="button" class="toggle-btn active" data-value="DKK" aria-label="Danish kroner" aria-pressed="true" title="Danish kroner">kr</button>
+                    <button type="button" class="toggle-btn" data-value="EUR" aria-label="Euros" aria-pressed="false" title="Euros">€</button>
                 </div>
             </div>
-            <div class="filter-group" style="margin-left:auto">
-                <div class="toggle-group">
+            <div class="ov-period" id="ovPeriod">
+                <div class="ov-stepper" role="group" aria-label="Month">
+                    <button type="button" id="ovPrev" aria-label="Previous month" onclick="stepOverviewMonth(-1)">‹</button>
+                    <button type="button" id="ovMonth" aria-pressed="true" onclick="selectOverviewMonth(null)"></button>
+                    <button type="button" id="ovNext" aria-label="Next month" onclick="stepOverviewMonth(1)">›</button>
+                </div>
+                <button type="button" id="ovYear" class="ov-year" aria-pressed="false" onclick="selectOverviewYear()">Year</button>
+            </div>
+            <div class="filter-group">
+                <div class="toggle-group" role="group" aria-label="Overview type">
                     <button class="toggle-btn charts-kind-btn active" data-kind="expense"
-                        onclick="toggleChartsKind('expense')">💸 Expenses</button>
+                        type="button" aria-label="Expenses" aria-pressed="true" title="Expenses" onclick="toggleChartsKind('expense')">💸</button>
                     <button class="toggle-btn charts-kind-btn" data-kind="saving"
-                        onclick="toggleChartsKind('saving')">💰 Income</button>
+                        type="button" aria-label="Income" aria-pressed="false" title="Income" onclick="toggleChartsKind('saving')">💰</button>
                 </div>
             </div>
         </section>
@@ -366,14 +372,6 @@
 
         <!-- Two-level category overview -->
         <section class="ov-panel" id="ovPanel" data-level="1" aria-label="Spending by category">
-            <div class="ov-period" id="ovPeriod">
-                <div class="ov-stepper" role="group" aria-label="Month">
-                    <button type="button" id="ovPrev" aria-label="Previous month" onclick="stepOverviewMonth(-1)">‹</button>
-                    <button type="button" id="ovMonth" aria-pressed="true" onclick="selectOverviewMonth(null)"></button>
-                    <button type="button" id="ovNext" aria-label="Next month" onclick="stepOverviewMonth(1)">›</button>
-                </div>
-                <button type="button" id="ovYear" class="ov-year" aria-pressed="false" onclick="selectOverviewYear()">Year</button>
-            </div>
             <div class="ov-col ov-col-left">
                 <div class="ov-col-head">
                     <span class="ov-title">All Categories</span>
@@ -618,7 +616,7 @@
                 <p id="houseActionStatus" class="house-note" role="status" aria-live="polite"></p>
                 <section id="houseHistory" class="house-history" role="tabpanel" aria-labelledby="houseGraphButton">
                     <h3 id="houseHistoryTitle">Equity, debt &amp; interest over time</h3>
-                    <p class="house-note">Month-end estimates use current house and mortgage values. Select Interest to see cumulative costs as positive amounts; refunds reduce the total.</p>
+                    <p class="house-note">Month-end estimates use the current house value and original mortgage components; extra loans and other adjustments apply from their entry date. Select Interest to see cumulative costs as positive amounts; refunds reduce the total.</p>
                     <p id="houseHistoryStatus" class="house-note" role="status" aria-live="polite"></p>
                     <div id="houseHistoryChartWrap" class="house-history-chart" hidden>
                         <canvas id="houseHistoryChart" role="img" aria-label="Monthly equity, debt and cumulative interest in DKK"></canvas>
@@ -646,7 +644,15 @@
                     </div>
                     <form id="houseInstallmentForm" class="house-form">
                         <label>Date (YYYY-MM-DD)<input id="houseInstallmentDate" type="text" placeholder="YYYY-MM-DD" pattern="\d{4}-\d{2}-\d{2}" required autofocus></label>
+                        <label>Entry type<select id="houseInstallmentType" required>
+                            <option value="extra_installment">Extra installment</option>
+                            <option value="interest">Interest</option>
+                            <option value="extra_loan">Extra loan</option>
+                            <option value="other">Other</option>
+                        </select></label>
+                        <label id="houseInstallmentConceptLabel" hidden>Description<input id="houseInstallmentConcept" type="text"></label>
                         <label>Amount DKK<input id="houseInstallmentAmount" type="number" step="0.01" required placeholder="0.00"></label>
+                        <p class="house-note">Use positive amounts for payments and negative amounts for borrowing or charges. Positive loan adjustments reverse borrowing.</p>
                         <p id="houseFormStatus" class="house-note" role="status" aria-live="polite"></p>
                         <div class="modal-actions">
                             <button id="houseCancelDialog" class="btn-secondary" type="button">Cancel</button>
@@ -661,10 +667,17 @@
                 </div>
                 <div class="house-values">
                     <div class="house-value-label">Mortgage value <output id="houseMortgage" class="house-mortgage-value"></output></div>
-                    <label class="house-value-label" for="houseValue">House value <span>DKK</span>
-                        <input id="houseValue" class="house-value-input" type="text" inputmode="numeric" autocomplete="off" value="6,100,000">
-                    </label>
+                    <div class="house-value-label">
+                        <label for="houseValue">House value <span>DKK</span></label>
+                        <div class="house-value-edit">
+                            <input id="houseValue" class="house-value-input" type="text" inputmode="numeric" autocomplete="off" value="6,100,000">
+                            <button id="houseSaveValue" class="house-value-save" type="button" aria-label="Save house value" title="Save house value" disabled>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2z"/><path d="M7 3v6h9V3M7 21v-8h10v8"/></svg>
+                            </button>
+                        </div>
+                    </div>
                 </div>
+                <p id="houseValueSaveStatus" class="house-note" role="status" aria-live="polite"></p>
                 <div class="house-diagram-wrap" tabindex="0" aria-describedby="houseAmounts">
                     <svg id="houseDiagram" class="house-diagram" viewBox="0 0 300 310" role="img" aria-label="House debt and equity">
                         <defs><clipPath id="houseClip"><path d="M10 80 L150 0 L290 80 V300 H10 Z"></path></clipPath></defs>
@@ -684,11 +697,11 @@
                     </div>
                 </div>
                 <div class="house-legend">
-                    <div><span class="house-swatch house-debt-fill"></span><span>Debt</span></div>
+                    <div><span class="house-swatch house-debt-fill"></span><span>Non-equity share</span></div>
                     <div><span class="house-swatch house-equity-fill"></span><span>Equity</span></div>
                 </div>
                 <p id="houseValueStatus" class="house-note" role="status" aria-live="polite"></p>
-                <p class="house-note">Equity includes principal payments, manual adjustments and the change in house value. Bank interest transactions are excluded. Debt is the house value minus equity; this is an estimate, not the actual mortgage balance.</p>
+                <p class="house-note">Equity includes principal payments, legacy adjustments and the change in house value. Interest is excluded from new entries. Extra loans and other charges change debt and mortgage value without changing equity. The graphic shows equity as a share of house value; debt and equity may not add up to the house value. These are estimates.</p>
             </div>
             </div>
             <section id="houseSimulator" class="simulator" role="tabpanel" aria-labelledby="houseSimulatorButton" hidden>
@@ -764,8 +777,8 @@
 <script src="investment-math.js?v=1"></script>
 <script src="investments.js?v=37"></script>
 <script src="mortgage-simulator.js?v=11"></script>
-<script src="house.js?v=21"></script>
-<script src="app.js?v=38"></script>
+<script src="house.js?v=22"></script>
+<script src="app.js?v=40"></script>
     <script>
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     </script>

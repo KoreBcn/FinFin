@@ -38,6 +38,8 @@ function setup(configRequest = async () => ({
     elements.get('houseValue').value = '6,100,000';
     elements.set('houseInstallmentDate', new Element());
     elements.set('houseInstallmentAmount', new Element());
+    elements.set('houseInstallmentType', new Element());
+    elements.get('houseInstallmentType').value = 'extra_installment';
     elements.set('houseGraphButton', new Element());
     elements.get('houseGraphButton').setAttribute('aria-selected', 'true');
     elements.set('houseInstallmentsButton', new Element());
@@ -54,21 +56,33 @@ function setup(configRequest = async () => ({
     if (withMortgage) {
         rows.push({ id: 'mortgage', entry_date: '1900-01-01', amount: rows.some(row => row.id === 'initial') ? -5300000 : -6100000, concept: 'Mortgage', entry_type: 'mortgage_component' });
     }
-    const database = { rows, nextId: 1, loadError: null, saveError: null, deleteError: null };
+    const database = { rows, nextId: 1, loadError: null, saveError: null, deleteError: null, houseValue: 6100000, configSaveError: null };
     const supabaseClient = {
         from(table) {
             if (table === 'house_config') {
+                let updating = false;
+                let payload;
+                let expected;
                 return {
                     select(columns) {
-                        assert.equal(columns, 'installment_concept, interest_concept');
+                        assert.equal(columns, updating ? 'house_value' : 'installment_concept, interest_concept, house_value');
                         return this;
                     },
+                    update(value) { updating = true; payload = value; return this; },
                     eq(field, value) {
-                        assert.equal(field, 'id');
-                        assert.equal(value, true);
+                        if (field === 'id') assert.equal(value, true);
+                        else { assert.equal(field, 'house_value'); expected = value; }
                         return this;
                     },
-                    maybeSingle: configRequest
+                    async maybeSingle() {
+                        const result = await configRequest();
+                        return result.data ? { ...result, data: { house_value: database.houseValue, ...result.data } } : result;
+                    },
+                    async single() {
+                        if (database.configSaveError || expected !== database.houseValue) return { error: { message: database.configSaveError || 'Value changed' } };
+                        database.houseValue = payload.house_value;
+                        return { data: { house_value: database.houseValue }, error: null };
+                    }
                 };
             }
             assert.equal(table, 'house_installments');
@@ -195,35 +209,37 @@ test('saves and deletes signed installments, retaining them after House reset', 
     elements.get('houseAddInstallment').listeners.click();
     elements.get('houseInstallmentDate').value = '2026-03-01';
     elements.get('houseInstallmentAmount').value = '-100000';
+    elements.get('houseInstallmentType').value = 'interest';
     const form = elements.get('houseInstallmentForm');
     await form.listeners.submit({ preventDefault() {}, currentTarget: form });
     assert.equal(dialog.open, false);
-    assert.equal(elements.get('houseEquity').textContent, '750,000');
-    assert.equal(elements.get('houseDebt').textContent, '5,350,000');
+    assert.equal(elements.get('houseEquity').textContent, '850,000');
+    assert.equal(elements.get('houseDebt').textContent, '5,250,000');
     assert.equal(database.rows[2].amount, -100000);
-    assert.equal(database.rows[2].concept, 'Interest / Adjustment');
-    assert.equal(elements.get('houseInstallmentsBody').children[0].children[1].textContent, 'Interest / Adjustment');
+    assert.equal(database.rows[2].concept, 'Interest');
+    assert.equal(elements.get('houseInstallmentsBody').children[0].children[1].textContent, 'Interest');
     assert.equal(elements.get('houseInstallmentsBody').children[0].children[2].className, 'house-amount-negative');
     elements.get('houseAddInstallment').listeners.click();
     elements.get('houseInstallmentDate').value = '2026-03-02';
     elements.get('houseInstallmentAmount').value = '100';
+    elements.get('houseInstallmentType').value = 'extra_installment';
     await form.listeners.submit({ preventDefault() {}, currentTarget: form });
-    assert.equal(database.rows[3].concept, 'Bank installment');
-    assert.equal(elements.get('houseInstallmentsBody').children[0].children[1].textContent, 'Bank installment');
+    assert.equal(database.rows[3].concept, 'Extra installment');
+    assert.equal(elements.get('houseInstallmentsBody').children[0].children[1].textContent, 'Extra installment');
     await vm.runInContext('deleteHouseInstallment("saved-2")', context);
     elements.get('houseValue').value = '7100000';
     vm.runInContext('renderHouse()', context);
-    assert.equal(elements.get('houseDebt').textContent, '5,350,000');
-    assert.equal(elements.get('houseEquity').textContent, '1,750,000');
+    assert.equal(elements.get('houseDebt').textContent, '5,250,000');
+    assert.equal(elements.get('houseEquity').textContent, '1,850,000');
     elements.get('houseValue').value = '500000';
     vm.runInContext('renderHouse()', context);
-    assert.equal(elements.get('houseEquity').textContent, '-4,850,000');
+    assert.equal(elements.get('houseEquity').textContent, '-4,750,000');
     assert.match(elements.get('houseValueStatus').textContent, /capped/);
     vm.runInContext('clearHouse()', context);
     assert.equal(elements.get('houseValue').value, '6,100,000');
     assert.equal(vm.runInContext('houseStoredInstallments.length', context), 0);
     await vm.runInContext('openHouse()', context);
-    assert.equal(elements.get('houseEquity').textContent, '750,000');
+    assert.equal(elements.get('houseEquity').textContent, '850,000');
     elements.get('houseInstallmentsButton').listeners.click();
     await vm.runInContext('deleteHouseInstallment("saved-1")', context);
     assert.equal(elements.get('houseEquity').textContent, '850,000');
@@ -286,14 +302,15 @@ test('updates monthly history for saves, value changes and resets', async () => 
     assert.equal(elements.get('houseAddInstallment').hidden, false);
     elements.get('houseInstallmentDate').value = '2026-03-01';
     elements.get('houseInstallmentAmount').value = '-100000';
+    elements.get('houseInstallmentType').value = 'interest';
     const form = elements.get('houseInstallmentForm');
     await form.listeners.submit({ preventDefault() {}, currentTarget: form });
     graph.listeners.click();
     chart = vm.runInContext('charts.houseHistory', context);
     assert.equal(chart.isDatasetVisible(2), true);
     const march = chart.data.labels.indexOf('2026-03');
-    assert.equal(chart.data.datasets[0].data[march], 750000);
-    assert.equal(chart.data.datasets[1].data[march], 5350000);
+    assert.equal(chart.data.datasets[0].data[march], 850000);
+    assert.equal(chart.data.datasets[1].data[march], 5250000);
     assert.equal(chart.data.datasets[2].data[march], 100000);
     assert.equal(chart.options.plugins.tooltip.callbacks.afterBody([
         { dataIndex: march, datasetIndex: 0 }, { dataIndex: march, datasetIndex: 2 }
@@ -301,8 +318,8 @@ test('updates monthly history for saves, value changes and resets', async () => 
     elements.get('houseValue').value = '7100000';
     vm.runInContext('renderHouse()', context);
     assert.equal(chart.isDatasetVisible(2), true);
-    assert.equal(chart.data.datasets[0].data[march], 1750000);
-    assert.equal(chart.data.datasets[1].data[march], 5350000);
+    assert.equal(chart.data.datasets[0].data[march], 1850000);
+    assert.equal(chart.data.datasets[1].data[march], 5250000);
     installments.listeners.click();
     await vm.runInContext('deleteHouseInstallment("saved-1")', context);
     graph.listeners.click();
@@ -372,6 +389,63 @@ test('aggregates mortgage components without treating them as equity payments or
     await vm.runInContext('deleteHouseInstallment("fees")', context);
     assert.equal(elements.get('houseMortgage').textContent, '6,049,999.50');
     assert.equal(elements.get('houseInterestTotal').textContent, '-30.00 DKK');
+});
+
+test('saves typed loan and other entries without changing equity or interest', async () => {
+    const { context, elements, database } = setup();
+    await vm.runInContext('openHouse()', context);
+    const type = elements.get('houseInstallmentType');
+    const form = elements.get('houseInstallmentForm');
+    elements.get('houseInstallmentDate').value = '2026-03-01';
+    elements.get('houseInstallmentAmount').value = '-100';
+    type.value = 'extra_loan';
+    type.listeners.change();
+    await form.listeners.submit({ preventDefault() {}, currentTarget: form });
+    assert.equal(database.rows[1].entry_type, 'extra_loan');
+    assert.equal(elements.get('houseMortgage').textContent, '6,100,100.00');
+    assert.equal(elements.get('houseDebt').textContent, '6,050,100');
+    assert.equal(elements.get('houseEquity').textContent, '50,000');
+    assert.equal(elements.get('houseInterestTotal').textContent, '0.00 DKK');
+    type.value = 'other';
+    type.listeners.change();
+    assert.equal(elements.get('houseInstallmentConcept').required, true);
+    await form.listeners.submit({ preventDefault() {}, currentTarget: form });
+    assert.equal(database.rows.length, 2);
+    elements.get('houseInstallmentConcept').value = 'Setup fee';
+    await form.listeners.submit({ preventDefault() {}, currentTarget: form });
+    assert.equal(database.rows[2].concept, 'Setup fee');
+    assert.equal(database.rows[2].entry_type, 'other');
+    assert.equal(elements.get('houseDebt').textContent, '6,050,200');
+    assert.equal(elements.get('houseEquity').textContent, '50,000');
+    await vm.runInContext('deleteHouseInstallment("saved-1")', context);
+    assert.equal(elements.get('houseDebt').textContent, '6,050,100');
+    type.value = 'other';
+    type.listeners.change();
+    vm.runInContext('clearHouse()', context);
+    assert.equal(elements.get('houseInstallmentConcept').required, false);
+    assert.equal(elements.get('houseInstallmentConceptLabel').hidden, true);
+});
+
+test('persists shared house value and reports conflicting or failed saves', async () => {
+    const { context, elements, database } = setup();
+    await vm.runInContext('openHouse()', context);
+    const input = elements.get('houseValue');
+    const save = elements.get('houseSaveValue');
+    input.value = '7000000';
+    input.listeners.input();
+    assert.equal(save.disabled, false);
+    await save.listeners.click();
+    assert.equal(database.houseValue, 7000000);
+    assert.match(elements.get('houseValueSaveStatus').textContent, /saved/);
+    vm.runInContext('clearHouse()', context);
+    await vm.runInContext('openHouse()', context);
+    assert.equal(input.value, '7,000,000');
+    input.value = '7100000';
+    input.listeners.input();
+    database.houseValue = 7200000;
+    await save.listeners.click();
+    assert.equal(database.houseValue, 7200000);
+    assert.match(elements.get('houseValueSaveStatus').textContent, /Unable to save.*Reload/);
 });
 
 test('reports invalid saved concepts instead of inventing a label', async () => {

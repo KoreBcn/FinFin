@@ -175,8 +175,8 @@ ON CONFLICT (id) DO UPDATE SET
 
 The base policies share the references and House installments with authenticated
 Supabase users; `shared_project_access.sql` restricts them to Meal Plan household
-members. Anonymous users cannot read them. Authorized users can
-only read the configuration, not modify it through the app. Payment descriptions
+members. Anonymous users cannot read them. Authorized users can update the shared
+house value in the app; the transaction references remain read-only. Payment descriptions
 match exactly and interest descriptions match by substring; the interest
 reference must not be contained in the payment reference.
 
@@ -188,6 +188,16 @@ timestamp. Existing entries are assigned type `regular` on upgrade. Positive
 regular amounts represent payments; negative amounts represent interest or
 other adjustments. Bank transactions remain in `transactions` and are not
 copied into this table.
+
+The Installments form offers Interest, Extra installment, Extra loan, and Other
+(with a description). New interest entries affect interest totals only.
+Extra installments affect equity and debt; extra loans and Other entries affect
+the mortgage value and debt without changing equity. Use negative amounts for
+borrowing or charges, and positive amounts to reverse them. These loan adjustments
+appear in the history from their entry date. Existing `regular` entries retain
+their previous calculations. The editable house value is shared and saved
+explicitly; the initial database default is 6,100,000 DKK. Run the updated
+`house_installments.sql` when upgrading before using these features.
 
 The initial payment is no longer hardcoded. To add it or another entry with a
 custom concept, run an insert once in the SQL Editor, changing the values as

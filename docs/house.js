@@ -34,10 +34,10 @@ const HouseMath = (() => {
             }));
     }
 
-    function calculate(value, mortgage, installments) {
+    function calculate(value, mortgage, installments, loanAdjustments = []) {
         const paid = installments.reduce((sum, item) => sum + item.amount, 0);
         const equity = paid + (value - mortgage);
-        const debt = mortgage - paid;
+        const debt = mortgage - paid - loanAdjustments.reduce((sum, item) => sum + item.amount, 0);
         const fraction = equity / value;
         const visibleFraction = Math.max(0, Math.min(1, fraction));
         const totalArea = 72800;
@@ -49,10 +49,11 @@ const HouseMath = (() => {
         return { equity, debt, fraction, fillTop };
     }
 
-    function monthlyHistory(entries, value, mortgage, throughDate, interestEntries = []) {
+    function monthlyHistory(entries, value, mortgage, throughDate, interestEntries = [], loanAdjustments = []) {
         const tagged = [
             ...entries.map(entry => ({ entry, kind: 'equity' })),
-            ...interestEntries.map(entry => ({ entry, kind: 'interest' }))
+            ...interestEntries.map(entry => ({ entry, kind: 'interest' })),
+            ...loanAdjustments.map(entry => ({ entry, kind: 'loan' }))
         ];
         if (!tagged.length) return [];
         const sorted = tagged.map(({ entry, kind }) => {
@@ -75,29 +76,34 @@ const HouseMath = (() => {
         const result = [];
         let next = 0;
         let paid = 0;
+        let loanAdjustment = 0;
         let totalInterest = 0;
         for (let monthIndex = sorted[0].monthIndex; monthIndex <= end; monthIndex++) {
             const monthEntries = [];
             const monthInterestEntries = [];
+            const monthLoanEntries = [];
             while (next < sorted.length && sorted[next].monthIndex === monthIndex) {
                 const { entry, kind } = sorted[next++];
                 if (kind === 'equity') {
                     paid += entry.amount;
                     monthEntries.push(entry);
-                } else {
+                } else if (kind === 'interest') {
                     totalInterest += entry.amount;
                     monthInterestEntries.push(entry);
+                } else {
+                    loanAdjustment += entry.amount;
+                    monthLoanEntries.push(entry);
                 }
             }
             const equity = paid + (value - mortgage);
-            const debt = mortgage - paid;
+            const debt = mortgage - paid - loanAdjustment;
             if (![equity, debt, totalInterest].every(Number.isFinite)) {
                 throw new Error('The history amounts are too large to calculate.');
             }
             result.push({
                 month: `${String(Math.floor(monthIndex / 12)).padStart(4, '0')}-${String(monthIndex % 12 + 1).padStart(2, '0')}`,
                 equity, debt, interest: totalInterest === 0 ? 0 : -totalInterest,
-                entries: monthEntries, interestEntries: monthInterestEntries
+                entries: monthEntries, interestEntries: monthInterestEntries, loanEntries: monthLoanEntries
             });
         }
         return result;
@@ -112,6 +118,8 @@ let investmentSubtab = 'portfolio';
 let houseConcept = null;
 let houseConfigLoading = false;
 let houseConfigError = '';
+let houseValueSaving = false;
+let houseSavedValue = null;
 let houseGeneration = 0;
 let houseStoredInstallments = [];
 let houseEntriesLoaded = false;
@@ -142,6 +150,8 @@ function clearHouse() {
     houseConcept = null;
     houseConfigLoading = false;
     houseConfigError = '';
+    houseValueSaving = false;
+    houseSavedValue = null;
     houseStoredInstallments = [];
     houseEntriesLoaded = false;
     houseEntriesLoading = false;
@@ -156,6 +166,8 @@ function clearHouse() {
     if (dialog.open) dialog.close();
     document.getElementById('houseValue').value = investmentFormat(HOUSE_DEFAULT_VALUE, 0);
     document.getElementById('houseInstallmentForm').reset();
+    document.getElementById('houseInstallmentConcept').required = false;
+    document.getElementById('houseInstallmentConceptLabel').hidden = true;
     document.getElementById('houseInstallmentsBody').replaceChildren();
     document.getElementById('housePageStatus').textContent = '';
     document.getElementById('housePreviousPage').disabled = true;
@@ -166,6 +178,7 @@ function clearHouse() {
     document.getElementById('houseFormStatus').textContent = '';
     document.getElementById('houseActionStatus').textContent = '';
     document.getElementById('houseValueStatus').textContent = '';
+    document.getElementById('houseValueSaveStatus').textContent = '';
     document.getElementById('houseDebt').textContent = '—';
     document.getElementById('houseEquity').textContent = '—';
     document.getElementById('houseMortgage').textContent = '—';
@@ -206,10 +219,10 @@ function updateHouseView() {
     document.getElementById('houseSimulator').hidden = !houseSimulatorVisible;
 }
 
-function renderHouseHistory(entries, interestEntries, value, mortgage) {
+function renderHouseHistory(entries, interestEntries, value, mortgage, loanAdjustments) {
     let history;
     try {
-        history = HouseMath.monthlyHistory(entries, value, mortgage, new Date(), interestEntries);
+        history = HouseMath.monthlyHistory(entries, value, mortgage, new Date(), interestEntries, loanAdjustments);
     } catch (error) {
         clearHouseHistory(`Unable to plot history: ${error.message}`);
         return;
@@ -235,6 +248,7 @@ function renderHouseHistory(entries, interestEntries, value, mortgage) {
         const month = history[items[0].dataIndex];
         const selected = [];
         if (items.some(item => item.datasetIndex === 0 || item.datasetIndex === 1)) selected.push(...month.entries);
+        if (items.some(item => item.datasetIndex === 1)) selected.push(...month.loanEntries);
         if (items.some(item => item.datasetIndex === 2)) selected.push(...month.interestEntries);
         return [...new Set(selected)].sort((a, b) => a.sortKey - b.sortKey).map(entryDescription);
     };
@@ -288,7 +302,7 @@ async function loadHouseConfig() {
     renderHouse();
     try {
         const { data, error } = await supabaseClient.from('house_config')
-            .select('installment_concept, interest_concept').eq('id', true).maybeSingle();
+            .select('installment_concept, interest_concept, house_value').eq('id', true).maybeSingle();
         if (error) throw new Error(error.message);
         if (!data) throw new Error('Set up the House configuration in Supabase.');
         if (typeof data.installment_concept !== 'string' || !data.installment_concept.trim()
@@ -300,8 +314,12 @@ async function loadHouseConfig() {
         if (installment.toLowerCase().includes(interest.toLowerCase())) {
             throw new Error('The installment and interest concepts must not overlap.');
         }
+        const value = Number(data.house_value);
+        if (!Number.isSafeInteger(value) || value <= 0) throw new Error('The saved house value is invalid.');
         if (generation !== houseGeneration) return;
         houseConcept = { installment, interest };
+        houseSavedValue = value;
+        document.getElementById('houseValue').value = investmentFormat(value, 0);
     } catch (error) {
         if (generation !== houseGeneration) return;
         houseConfigError = `Unable to load House configuration: ${error.message}`;
@@ -318,7 +336,7 @@ function storedHouseInstallment(row) {
     if (typeof row.id !== 'string' || typeof row.entry_date !== 'string'
         || !isValidIsoDate(row.entry_date)
         || typeof row.concept !== 'string'
-        || !['regular', 'mortgage_component', 'initial_payment'].includes(row.entry_type)
+        || !['regular', 'mortgage_component', 'initial_payment', 'interest', 'extra_installment', 'extra_loan', 'other'].includes(row.entry_type)
         || !Number.isFinite(amount) || amount === 0) {
         throw new Error('A saved installment has invalid data.');
     }
@@ -407,12 +425,14 @@ function renderHouse() {
     else if (!houseEntriesLoaded && !houseConfigError) status.textContent = 'Loading saved installments…';
     const mortgageEntries = houseStoredInstallments.filter(item => item.entryType === 'mortgage_component' || item.entryType === 'initial_payment');
     const mortgage = mortgageEntries.reduce((sum, item) => sum + Math.abs(item.amount), 0);
-    if (ready && (!mortgageEntries.length || !Number.isFinite(mortgage))) {
+    const loanAdjustments = houseStoredInstallments.filter(item => item.entryType === 'extra_loan' || item.entryType === 'other');
+    const totalMortgage = mortgage - loanAdjustments.reduce((sum, item) => sum + item.amount, 0);
+    if (ready && (!mortgageEntries.length || !Number.isFinite(totalMortgage))) {
         ready = false;
         status.textContent = 'Add valid mortgage components before calculating House totals.';
     }
-    document.getElementById('houseMortgage').textContent = ready ? investmentFormat(mortgage, 2) : '—';
-    const interestEntries = [...interest, ...houseStoredInstallments.filter(item => item.entryType === 'regular' && item.amount < 0)];
+    document.getElementById('houseMortgage').textContent = ready ? investmentFormat(totalMortgage, 2) : '—';
+    const interestEntries = [...interest, ...houseStoredInstallments.filter(item => item.entryType === 'interest' || (item.entryType === 'regular' && item.amount < 0))];
     const interestTotal = interestEntries.reduce((sum, item) => sum + item.amount, 0);
     if (!Number.isFinite(interestTotal)) {
         ready = false;
@@ -429,7 +449,7 @@ function renderHouse() {
 
     const installments = [...bank, ...interest, ...houseStoredInstallments]
         .sort((a, b) => b.sortKey - a.sortKey);
-    const equityEntries = [...bank, ...houseStoredInstallments.filter(item => item.entryType !== 'mortgage_component')];
+    const equityEntries = [...bank, ...houseStoredInstallments.filter(item => !['mortgage_component', 'interest', 'extra_loan', 'other'].includes(item.entryType))];
     const pages = Math.max(1, Math.ceil(installments.length / HOUSE_ROWS_PER_PAGE));
     housePage = Math.min(housePage, pages);
     document.getElementById('housePageStatus').textContent = `Page ${housePage} of ${pages}`;
@@ -462,6 +482,7 @@ function renderHouse() {
     const input = document.getElementById('houseValue');
     const value = houseValueNumber(input.value);
     const validValue = Number.isFinite(value);
+    document.getElementById('houseSaveValue').disabled = !houseConcept || houseValueSaving || !validValue || value === houseSavedValue;
     const message = document.getElementById('houseValueStatus');
     const diagram = document.getElementById('houseDiagram');
     const fill = document.getElementById('houseEquityFill');
@@ -478,9 +499,9 @@ function renderHouse() {
         message.textContent = validValue ? '' : 'Enter a valid whole house value greater than zero.';
         return;
     }
-    const result = HouseMath.calculate(value, mortgage, equityEntries);
+    const result = HouseMath.calculate(value, mortgage, equityEntries, loanAdjustments);
     const equityPercent = result.fraction * 100;
-    const debtPercent = 100 - equityPercent;
+    const debtPercent = result.debt / value * 100;
     if (![result.equity, result.debt, equityPercent, debtPercent, result.fillTop].every(Number.isFinite)) {
         clearHouseHistory('History is unavailable because the totals are too large to calculate.');
         document.getElementById('houseDebt').textContent = '—';
@@ -494,7 +515,7 @@ function renderHouse() {
     }
     document.getElementById('houseDebt').textContent = investmentFormat(result.debt, 0);
     document.getElementById('houseEquity').textContent = investmentFormat(result.equity, 0);
-    if (houseHistoryVisible && !houseSimulatorVisible) renderHouseHistory(equityEntries, interestEntries, value, mortgage);
+    if (houseHistoryVisible && !houseSimulatorVisible) renderHouseHistory(equityEntries, interestEntries, value, mortgage, loanAdjustments);
     debtLabel.textContent = `${investmentFormat(debtPercent)}%`;
     equityLabel.textContent = `${investmentFormat(equityPercent)}%`;
     debtLabel.setAttribute('y', String(Math.max(80, result.fillTop / 2)));
@@ -540,10 +561,40 @@ if (typeof document !== 'undefined') {
             houseValueInput.select();
         }
     });
-    houseValueInput.addEventListener('input', renderHouse);
+    houseValueInput.addEventListener('input', () => {
+        document.getElementById('houseValueSaveStatus').textContent = '';
+        renderHouse();
+    });
     houseValueInput.addEventListener('blur', () => {
         const value = houseValueNumber(houseValueInput.value);
         if (Number.isFinite(value)) houseValueInput.value = investmentFormat(value, 0);
+    });
+    document.getElementById('houseSaveValue').addEventListener('click', async () => {
+        const value = houseValueNumber(houseValueInput.value);
+        if (!houseConcept || houseValueSaving || !Number.isFinite(value) || value === houseSavedValue) return;
+        const generation = houseGeneration;
+        houseValueSaving = true;
+        const status = document.getElementById('houseValueSaveStatus');
+        status.textContent = '';
+        renderHouse();
+        try {
+            const { data, error } = await supabaseClient.from('house_config')
+                .update({ house_value: value }).eq('id', true).eq('house_value', houseSavedValue)
+                .select('house_value').single();
+            if (error) throw new Error(error.message);
+            if (!data || Number(data.house_value) !== value) throw new Error('The saved value was not confirmed.');
+            if (generation !== houseGeneration) return;
+            houseSavedValue = value;
+            status.textContent = 'House value saved.';
+        } catch (error) {
+            if (generation !== houseGeneration) return;
+            status.textContent = `Unable to save house value: ${error.message}. Reload before retrying; the value may have changed.`;
+        } finally {
+            if (generation === houseGeneration) {
+                houseValueSaving = false;
+                renderHouse();
+            }
+        }
     });
     document.getElementById('housePreviousPage').addEventListener('click', () => {
         if (housePage > 1) { housePage--; renderHouse(); }
@@ -552,6 +603,15 @@ if (typeof document !== 'undefined') {
         housePage++; renderHouse();
     });
     const houseDialog = document.getElementById('houseInstallmentDialog');
+    const typeInput = document.getElementById('houseInstallmentType');
+    const conceptInput = document.getElementById('houseInstallmentConcept');
+    function updateHouseEntryType() {
+        const other = typeInput.value === 'other';
+        document.getElementById('houseInstallmentConceptLabel').hidden = !other;
+        conceptInput.required = other;
+    }
+    typeInput.addEventListener('change', updateHouseEntryType);
+    updateHouseEntryType();
     document.getElementById('houseAddInstallment').addEventListener('click', () => {
         if (!document.getElementById('houseAddInstallment').disabled && !houseDialog.open) houseDialog.showModal();
     });
@@ -576,8 +636,11 @@ if (typeof document !== 'undefined') {
         const date = document.getElementById('houseInstallmentDate').value;
         const amountInput = document.getElementById('houseInstallmentAmount');
         const amount = amountInput.value === '' ? NaN : Number(amountInput.value);
-        if (!form.checkValidity() || !isValidIsoDate(date) || !Number.isFinite(amount) || amount === 0) {
-            document.getElementById('houseFormStatus').textContent = 'Enter a valid date in YYYY-MM-DD format and a non-zero installment amount.';
+        const type = typeInput.value;
+        const concepts = { interest: 'Interest', extra_installment: 'Extra installment', extra_loan: 'Extra loan', other: conceptInput.value.trim() };
+        if (!form.checkValidity() || !isValidIsoDate(date) || !Number.isFinite(amount) || amount === 0
+            || !Object.hasOwn(concepts, type) || !concepts[type]) {
+            document.getElementById('houseFormStatus').textContent = 'Enter a valid date in YYYY-MM-DD format, entry type, description and non-zero amount.';
             return;
         }
         const generation = houseGeneration;
@@ -586,13 +649,14 @@ if (typeof document !== 'undefined') {
         renderHouse();
         try {
             const { data, error } = await supabaseClient.from('house_installments')
-                .insert({ entry_date: date, amount, concept: amount > 0 ? 'Bank installment' : 'Interest / Adjustment' })
+                .insert({ entry_date: date, amount, concept: concepts[type], entry_type: type })
                 .select('id, entry_date, amount, concept, entry_type').single();
             if (error) throw new Error(error.message);
             const entry = storedHouseInstallment(data);
             if (generation !== houseGeneration) return;
             houseStoredInstallments.push(entry);
             form.reset();
+            updateHouseEntryType();
             if (houseDialog.open) houseDialog.close();
         } catch (error) {
             if (generation !== houseGeneration) return;

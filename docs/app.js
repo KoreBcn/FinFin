@@ -208,6 +208,12 @@ function rowToSupabaseData(row) {
     return data;
 }
 
+function transactionKind(amount, type, expense) {
+    const subcategory = String(expense || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (subcategory === 'anna skat return' || subcategory === 'carlos skat return') return 'saving';
+    return amount < 0 || !type.startsWith('💰') ? 'expense' : 'saving';
+}
+
 function supabaseDataToRow(d) {
     if (!isValidIsoDate(d.transaction_date)) throw new Error(`Invalid date returned by Supabase: ${d.transaction_date}`);
     const [year, month] = d.transaction_date.split('-').map(Number);
@@ -232,7 +238,7 @@ function supabaseDataToRow(d) {
         sourceSystem: d.source_system || '',
         sourceEntryReference: d.source_entry_reference || '',
         insertedAt:  d.inserted_at || null,
-        kind:        (amount < 0 || !typeField.startsWith('💰')) ? 'expense' : 'saving',
+        kind:        transactionKind(amount, typeField, d.expense),
         excluded:    Boolean(d.is_excluded),
     };
 }
@@ -522,9 +528,16 @@ function isReviewCategory(value) {
 function updateMsTriggerLabel(id, selectedVals, allLabel) {
     const trigger = document.getElementById(id + 'Trigger');
     if (!trigger) return;
-    if (!selectedVals.length)         trigger.textContent = allLabel + ' ▾';
-    else if (selectedVals.length === 1) trigger.textContent = selectedVals[0] + ' ▾';
-    else                              trigger.textContent = selectedVals.length + ' selected ▾';
+    const label = !selectedVals.length ? allLabel
+        : selectedVals.length === 1 ? selectedVals[0] : selectedVals.length + ' selected';
+    trigger.textContent = (id === 'yearMs' && !selectedVals.length ? 'All'
+        : id === 'yearMs' && selectedVals.length > 1 ? `${selectedVals.length} yrs`
+        : label) + ' ▾';
+    if (id === 'yearMs') {
+        const description = selectedVals.length ? selectedVals.join(', ') : allLabel;
+        trigger.setAttribute('aria-label', `Year: ${description}`);
+        trigger.title = `Year: ${description}`;
+    }
 }
 
 function toggleMs(id) {
@@ -556,8 +569,11 @@ function onYearCheckbox(cb) {
 // =====================================================
 document.getElementById('currencyToggle').addEventListener('click', e => {
     if (!e.target.classList.contains('toggle-btn')) return;
-    document.querySelectorAll('#currencyToggle .toggle-btn').forEach(b => b.classList.remove('active'));
-    e.target.classList.add('active');
+    document.querySelectorAll('#currencyToggle .toggle-btn').forEach(b => {
+        const selected = b === e.target;
+        b.classList.toggle('active', selected);
+        b.setAttribute('aria-pressed', String(selected));
+    });
     globalFilters.currency = e.target.dataset.value;
     renderDashboard();
 });
@@ -868,9 +884,11 @@ function toggleChartsKind(kind) {
     overview.scoped = false;
     overview.level = 1;
     closeDrawer();
-    document.querySelectorAll('.charts-kind-btn').forEach(b =>
-        b.classList.toggle('active', b.dataset.kind === kind)
-    );
+    document.querySelectorAll('.charts-kind-btn').forEach(b => {
+        const selected = b.dataset.kind === kind;
+        b.classList.toggle('active', selected);
+        b.setAttribute('aria-pressed', String(selected));
+    });
     renderDashboard();
 }
 
@@ -1024,8 +1042,11 @@ function renderOverview() {
     const month = overview.month;
     const shownMonth = month ?? ctx.lastMonth;
 
-    document.getElementById('ovMonth').textContent = OV_MONTH_NAMES[shownMonth - 1];
-    document.getElementById('ovMonth').setAttribute('aria-pressed', String(month !== null));
+    const monthButton = document.getElementById('ovMonth');
+    const monthName = OV_MONTH_NAMES[shownMonth - 1];
+    monthButton.textContent = monthName.slice(0, 3);
+    monthButton.setAttribute('aria-label', monthName);
+    monthButton.setAttribute('aria-pressed', String(month !== null));
     document.getElementById('ovYear').setAttribute('aria-pressed', String(month === null));
     document.getElementById('ovPrev').disabled = month === null || month <= 1;
     document.getElementById('ovNext').disabled = month === null || month >= ctx.lastMonth;
@@ -1336,12 +1357,22 @@ function scheduleMonthlyPageSize() {
         if (body.contains(document.activeElement)) return;
         const rows = [...body.querySelectorAll('tr')];
         if (!monthlyViewFiltered.length || !rows.length) return;
-        const rowHeight = Math.max(...rows.map(row => row.getBoundingClientRect().height));
+        const tallestRow = rows.reduce((tallest, row) =>
+            row.getBoundingClientRect().height > tallest.getBoundingClientRect().height ? row : tallest);
+        const rowHeight = tallestRow.getBoundingClientRect().height;
         if (!rowHeight) return;
+        const measurement = tallestRow.cloneNode(true);
+        measurement.classList.add('monthly-row-measure');
+        measurement.style.visibility = 'hidden';
+        body.appendChild(measurement);
+        const previousRowHeight = measurement.getBoundingClientRect().height;
+        measurement.remove();
+        if (!previousRowHeight) return;
+        const maximum = Math.max(1, Math.floor(ROWS_PER_PAGE * previousRowHeight / rowHeight));
         const homeBottom = document.getElementById('tabHome').getBoundingClientRect().bottom + window.scrollY;
         const padding = parseFloat(getComputedStyle(document.querySelector('main')).paddingBottom);
         const space = window.innerHeight - homeBottom - padding;
-        const size = Math.max(1, Math.min(ROWS_PER_PAGE, rows.length + Math.floor(space / rowHeight)));
+        const size = Math.max(1, Math.min(maximum, rows.length + Math.floor(space / rowHeight)));
         if (size === monthlyRowsPerPage) return;
         // A partial page (e.g. the last one) gives a misleading measurement; never shrink from it.
         if (size < monthlyRowsPerPage && rows.length < monthlyRowsPerPage) return;
@@ -1515,7 +1546,7 @@ function renderDrawerTable(view = 'drawer') {
                     }
                     row.Amount = value;
                     inpAmount.className = `tx-amount-input ${value < 0 ? 'amount-expense' : 'amount-saving'}`;
-                    row.kind = (value < 0 || !row.Type.startsWith('💰')) ? 'expense' : 'saving';
+                    row.kind = transactionKind(value, row.Type, row.Expense);
                     markDrawerRowDirty(row, view);
                     applyGlobalFilters();
                     renderDashboard();
@@ -1538,6 +1569,7 @@ function renderDrawerTable(view = 'drawer') {
             inpExp.placeholder = 'Sub-category…';
             inpExp.addEventListener('change', () => {
                 row.Expense = inpExp.value.trim();
+                row.kind = transactionKind(row.Amount, row.Type, row.Expense);
                 markDrawerRowDirty(row, view);
                 updateTxDataLists();
                 applyGlobalFilters();
@@ -1558,7 +1590,7 @@ function renderDrawerTable(view = 'drawer') {
             inpType.placeholder = 'Category…';
             inpType.addEventListener('change', () => {
                 row.Type = inpType.value.trim();
-                row.kind = (row.Amount < 0 || !row.Type.startsWith('💰')) ? 'expense' : 'saving';
+                row.kind = transactionKind(row.Amount, row.Type, row.Expense);
                 markDrawerRowDirty(row, view);
                 updateTxDataLists();
                 applyGlobalFilters();

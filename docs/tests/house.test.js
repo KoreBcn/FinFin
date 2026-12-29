@@ -90,3 +90,14 @@ test('accumulates signed interest across the full timeline, including refunds', 
         /interest entry has an invalid date/
     );
 });
+
+test('loan adjustments increase debt without changing equity and are dated in history', () => {
+    const payments = [{ sortKey: 20260101, amount: 100 }];
+    const loans = [{ sortKey: 20260201, amount: -50 }, { sortKey: 20260301, amount: 10 }];
+    const result = calculate(1000, 900, payments, loans);
+    assert.equal(result.equity, 200);
+    assert.equal(result.debt, 840);
+    const history = monthlyHistory(payments, 1000, 900, new Date(2026, 2, 1), [], loans);
+    assert.deepEqual(history.map(row => row.equity), [200, 200, 200]);
+    assert.deepEqual(history.map(row => row.debt), [800, 850, 840]);
+});
