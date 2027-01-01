@@ -27,7 +27,7 @@ CREATE INDEX IF NOT EXISTS house_installments_entry_date_idx
 
 ALTER TABLE public.house_installments ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.house_installments FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT, DELETE ON public.house_installments TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.house_installments TO authenticated;
 
 DROP POLICY IF EXISTS house_installments_authenticated_access ON public.house_installments;
 CREATE POLICY house_installments_authenticated_access

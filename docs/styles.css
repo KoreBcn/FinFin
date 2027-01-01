@@ -472,6 +472,22 @@ main {
 .house-table-view:not([hidden]) { display: flex; flex: 1; flex-direction: column; }
 .house-history { margin: 0.5rem 0 1rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .house-history h3 { font-size: 0.95rem; }
+.house-chart-toggle { width: fit-content; margin: 0; }
+.chart-icon { display: none; }
+@media (max-width: 600px) {
+    .house-history-head { flex-wrap: nowrap; align-items: center; }
+    .house-history-head h3 { min-width: 0; margin: 0; }
+    .house-history-controls { flex: none; }
+    .house-history-controls .house-chart-toggle { width: auto; gap: 0.2rem; }
+    .house-history-controls .house-chart-toggle .toggle-btn { flex: none; width: 2.2rem; padding: 0.3rem 0; text-align: center; }
+    .house-chart-toggle .chart-label { display: none; }
+    .house-chart-toggle .chart-icon { display: inline; }
+}
+.house-history-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.house-history-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; margin-left: auto; }
+.house-edit { border: 0; background: transparent; color: var(--text-light); cursor: pointer; font-size: 1rem; }
+.settings-group { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.6rem 0.9rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.settings-group legend { font-size: 0.8rem; font-weight: 600; color: var(--text-light); padding: 0 0.3rem; }
 .house-history-chart { position: relative; left: 50%; width: min(calc(100% + 2rem + 2px), var(--house-diagram-width, 300px)); height: 310px; transform: translateX(-50%); }
 @media (min-width: 801px) { .house-history-chart { width: 100%; height: 360px; } }
 .house-table-wrap { flex: 1; }
@@ -479,7 +495,7 @@ main {
 .house-note:empty { display: none; }
 .house-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.85rem; }
 .house-table th, .house-table td { padding: 0.55rem 0.3rem; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.house-table th:last-child, .house-table td:last-child { width: 3rem; }
+.house-table th:last-child, .house-table td:last-child { width: 4.5rem; white-space: nowrap; }
 .house-pagination {
     display: flex; justify-content: center; align-items: center; gap: 0.35rem;
     padding: 0.75rem 1rem; font-size: 0.82rem; color: var(--text-light);
@@ -861,50 +877,52 @@ table.tx-table.investment-table tbody td.investment-portfolio-heat {
 
 /* ===== SPENDING OVERVIEW (two-level category view) ===== */
 #tabDashboard .dashboard-filters {
-    display: grid;
-    grid-template-columns: minmax(0, 7rem) max-content minmax(4.85rem, 1fr) 4.85rem;
-    justify-content: start;
-    align-items: center;
-    gap: 0.5rem;
+    display: flex; flex-direction: row; flex-wrap: nowrap; justify-content: flex-start;
+    align-items: center; gap: 0.75rem;
 }
+.dashboard-filters, .hl-filter-bar { width: 100%; min-width: 0; box-sizing: border-box; padding: 0.75rem 1rem; }
+.dashboard-filters > .filter-group { min-width: 0; }
+.dashboard-filters > .dashboard-year-filter { flex: 0 0 8rem; }
+.dashboard-filters > .dashboard-kind-filter { margin-left: auto; }
 .dashboard-year-filter .ms-wrap { width: 100%; min-width: 0; }
-.dashboard-filters > .filter-group:not(.dashboard-year-filter) { justify-self: end; }
 .dashboard-year-filter .ms-trigger {
-    width: 100%; min-width: 0; padding: 0.4rem 0.5rem;
+    width: 100%; min-width: 0; padding: 0 0.5rem; height: var(--ov-control-h); box-sizing: border-box;
     overflow: hidden; text-overflow: ellipsis;
 }
-.dashboard-filters .toggle-group { width: auto; gap: 0.1rem; }
+.dashboard-filters { --ov-control-h: 2.1rem; }
+.dashboard-filters .toggle-group { width: 100%; gap: 0.1rem; height: var(--ov-control-h); box-sizing: border-box; align-items: stretch; }
 .dashboard-filters .toggle-btn {
-    flex: none; min-width: 2rem; padding: 0.35rem 0.45rem;
-    font-size: 0.85rem; text-align: center;
+    flex: 1; min-width: 0; padding: 0 0.9rem; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 0.82rem; text-align: center; white-space: nowrap;
     transition: background 0.2s, color 0.2s, box-shadow 0.2s;
 }
-.ov-period {
-    display: flex; align-items: center; gap: 0.5rem;
-}
-.ov-stepper { display: inline-flex; border: 1px solid #2a3856; border-radius: 20px; overflow: hidden; background: #0f172a; }
+.kind-short { display: none; }
+.ov-period { display: flex; align-items: center; min-width: 0; flex: 0 0 15rem; }
+.ov-stepper { display: flex; align-items: stretch; width: 100%; height: var(--ov-control-h); box-sizing: border-box; border: 1px solid #2a3856; border-radius: 20px; overflow: hidden; background: #0f172a; }
 .ov-stepper button {
-    min-height: 2rem; padding: 0.3rem 0.8rem; border: 0; background: transparent;
-    color: #9fb0c8; font: inherit; font-size: 0.8rem; cursor: pointer;
+    min-height: 0; height: 100%; line-height: 1; padding: 0 0.8rem; border: 0; background: transparent;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #9fb0c8; font: inherit; font-size: 0.8rem; cursor: pointer; white-space: nowrap;
 }
-.ov-stepper #ovMonth { background: #3b82f6; color: #fff; font-weight: 600; }
+.ov-stepper #ovPrev, .ov-stepper #ovNext { flex: none; min-width: 2.75rem; font-size: 1.15rem; line-height: 1; padding-bottom: 0.18em; }
+.ov-stepper #ovMonth { flex: 1; min-width: 5.5rem; background: #3b82f6; color: #fff; font-weight: 600; }
 .ov-stepper button:disabled { opacity: 0.4; cursor: default; }
-.ov-stepper button { white-space: nowrap; }
 .ov-period button:focus-visible,
 .ov-row:focus-visible,
 .ov-link:focus-visible,
 .ov-back:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }
 
 @media (max-width: 600px) {
-    #tabDashboard .dashboard-filters {
-        grid-template-columns: minmax(0, 3.35rem) max-content minmax(3.65rem, 1fr) 3.65rem;
-        gap: 0.1rem; padding: 0.4rem;
-    }
+    #tabDashboard .dashboard-filters { display: grid; grid-template-columns: 25fr 40fr 35fr; gap: 0.4rem; }
+    .dashboard-filters, .hl-filter-bar { padding: 0.6rem; }
+    .dashboard-filters > .filter-group, .dashboard-filters > .ov-period { width: 100%; margin-left: 0; flex: none; }
     .dashboard-year-filter .ms-trigger { padding-inline: 0.2rem; }
-    .dashboard-filters .toggle-btn { min-width: 1.5rem; padding-inline: 0.2rem; font-size: 0.75rem; }
-    .ov-period { gap: 0.1rem; }
-    .ov-stepper button { padding-inline: 0.25rem; }
-    #ovPrev, #ovNext { min-width: 1.25rem; }
+    .dashboard-filters .toggle-btn { padding-inline: 0.2rem; font-size: 0.72rem; }
+    .kind-long { display: none; }
+    .kind-short { display: inline; }
+    .ov-stepper button { padding-inline: 0.2rem; }
+    .ov-stepper #ovPrev, .ov-stepper #ovNext { min-width: 2rem; }
+    .ov-stepper #ovMonth { min-width: 0; font-size: 0.74rem; }
 }
 
 .ov-panel {
@@ -958,6 +976,8 @@ table.tx-table.investment-table tbody td.investment-portfolio-heat {
 .ov-spark .sm.future { cursor: default; }
 .ov-spark .sb { fill: var(--c); opacity: 0.72; }
 .ov-spark .sm.on .sb { fill: #fff; opacity: 1; }
+.ov-spark .sm.neg .sb { fill: #f87171; }
+.ov-spark .sm.neg.on .sb { fill: #fecaca; }
 .ov-spark .sm:hover .sb { opacity: 1; filter: brightness(1.35); }
 .ov-spark .sh { fill: transparent; }
 .ov-delta { grid-area: delta; font-size: 0.7rem; font-weight: 600; text-align: right; white-space: nowrap; }
@@ -1780,7 +1800,7 @@ body.is-authenticated .auth-gate { display: none; }
     main { padding: 0.85rem; }
 
     .hl-filter-bar {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2.5rem;
+        grid-template-columns: minmax(0, 1fr) 2.5rem;
         align-items: center;
     }
     .hl-filter-bar .hl-quick-facts-filter {

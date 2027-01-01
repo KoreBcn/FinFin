@@ -30,8 +30,38 @@ const HouseMath = (() => {
         return matchingRows(rows, concept, (text, match) => text.includes(match))
             .map(row => ({
                 date: row.Date, sortKey: row.DateSortKey,
-                amount: row.Amount, source: 'Interest / adjustment'
+                amount: row.Amount, source: 'Interest / adjustment',
+                description: String(row.Comments || '')
             }));
+    }
+
+    const BOLIGFRI_REFERENCE = '4698831987';
+
+    // Realized interest paid per month (charges are negative amounts), split into Boligfri and Bankloan.
+    function monthlyInterest(entries, throughDate) {
+        const throughKey = throughDate.getFullYear() * 10000 + (throughDate.getMonth() + 1) * 100 + throughDate.getDate();
+        const totals = new Map();
+        for (const entry of entries) {
+            const key = entry.sortKey;
+            if (!Number.isInteger(key) || !Number.isFinite(entry.amount) || key > throughKey) continue;
+            const monthIndex = Math.floor(key / 10000) * 12 + Math.floor(key / 100) % 100 - 1;
+            const total = totals.get(monthIndex) || { boligfri: 0, bankloan: 0 };
+            const text = String(entry.description ?? entry.source ?? '');
+            total[text.includes(BOLIGFRI_REFERENCE) ? 'boligfri' : 'bankloan'] -= entry.amount;
+            totals.set(monthIndex, total);
+        }
+        if (!totals.size) return [];
+        const first = Math.min(...totals.keys());
+        const end = Math.max(...totals.keys(), throughDate.getFullYear() * 12 + throughDate.getMonth());
+        const result = [];
+        for (let monthIndex = first; monthIndex <= end; monthIndex++) {
+            const total = totals.get(monthIndex) || { boligfri: 0, bankloan: 0 };
+            result.push({
+                month: `${String(Math.floor(monthIndex / 12)).padStart(4, '0')}-${String(monthIndex % 12 + 1).padStart(2, '0')}`,
+                boligfri: total.boligfri, bankloan: total.bankloan
+            });
+        }
+        return result;
     }
 
     function calculate(value, mortgage, installments, loanAdjustments = []) {
@@ -109,7 +139,7 @@ const HouseMath = (() => {
         return result;
     }
 
-    return { bankInstallments, bankInterest, calculate, monthlyHistory };
+    return { bankInstallments, bankInterest, calculate, monthlyHistory, monthlyInterest };
 })();
 
 if (typeof module !== 'undefined') module.exports = HouseMath;
@@ -130,6 +160,15 @@ let housePage = 1;
 let houseHistoryVisible = true;
 let houseSimulatorVisible = false;
 let houseHistoryDatasetVisibility = [true, true, false];
+let houseInterestVisible = false;
+let houseInterestEntries = [];
+let houseEditingId = null;
+let openHouseEditor = () => {};
+const HOUSE_EDITABLE_TYPES = ['interest', 'extra_installment', 'extra_loan', 'other'];
+
+function houseMoney(value, decimals = 2) {
+    return investmentFormat(AppCurrency.convert(value), decimals);
+}
 
 function switchInvestmentSubtab(tab) {
     investmentSubtab = tab;
@@ -160,6 +199,7 @@ function clearHouse() {
     housePage = 1;
     houseHistoryVisible = true;
     houseSimulatorVisible = false;
+    houseInterestVisible = false;
     updateHouseView();
     if (globalThis.MortgageSimulatorUI) globalThis.MortgageSimulatorUI.reset();
     const dialog = document.getElementById('houseInstallmentDialog');
@@ -189,8 +229,76 @@ function clearHouse() {
     document.getElementById('houseEquityFill').setAttribute('height', '0');
     document.getElementById('houseDiagram').setAttribute('aria-label', 'House debt and equity unavailable');
     clearHouseHistory('');
+    clearHouseInterest('');
     houseHistoryDatasetVisibility = [true, true, false];
+    houseEditingId = null;
+    houseInterestEntries = [];
     switchInvestmentSubtab('portfolio');
+}
+
+function clearHouseInterest(message) {
+    if (charts.houseInterest) {
+        charts.houseInterest.destroy();
+        delete charts.houseInterest;
+    }
+    document.getElementById('houseInterestChartWrap').hidden = true;
+    document.getElementById('houseInterestStatus').textContent = message;
+}
+
+function renderHouseInterest(entries) {
+    houseInterestEntries = entries;
+    const history = HouseMath.monthlyInterest(entries, new Date());
+    if (!history.length) {
+        clearHouseInterest('No realized interest entries to plot.');
+        return;
+    }
+    if (typeof Chart === 'undefined') {
+        clearHouseInterest('Chart unavailable. Reload the page to try again.');
+        return;
+    }
+    if (charts.houseInterest) {
+        charts.houseInterest.destroy();
+        delete charts.houseInterest;
+    }
+    const labels = history.map(month => month.month);
+    const totals = history.map(month => AppCurrency.convert(month.boligfri + month.bankloan));
+    // Trailing 3-month average (fewer months at the start of the series).
+    const rolling = totals.map((_, index) => {
+        const window = totals.slice(Math.max(0, index - 2), index + 1);
+        return window.reduce((sum, value) => sum + value, 0) / window.length;
+    });
+    const code = AppCurrency.code;
+    // Total interest over the whole span divided by the number of months available.
+    const overallAverage = totals.reduce((sum, value) => sum + value, 0) / totals.length;
+    document.getElementById('houseInterestChart').setAttribute('aria-label', `Monthly interest paid in ${code}. `
+        + history.map(month => `${month.month}: Boligfri ${investmentFormat(AppCurrency.convert(month.boligfri))}, Bankloan ${investmentFormat(AppCurrency.convert(month.bankloan))}`).join('; '));
+    document.getElementById('houseInterestChartWrap').hidden = false;
+    document.getElementById('houseInterestStatus').textContent = '';
+    charts.houseInterest = new Chart(document.getElementById('houseInterestChart'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'Boligfri', data: history.map(month => AppCurrency.convert(month.boligfri)), backgroundColor: '#3b6ea5', stack: 'interest', order: 2 },
+                { label: 'Bankloan', data: history.map(month => AppCurrency.convert(month.bankloan)), backgroundColor: '#f59e0b', stack: 'interest', order: 2 },
+                { type: 'line', label: '3-month average', data: rolling, borderColor: '#10b981', borderWidth: 2, pointRadius: 0, tension: 0.2, stack: 'rolling', order: 1 },
+                { type: 'line', label: 'Average', data: labels.map(() => overallAverage), borderColor: '#ef4444', borderDash: [6, 4], borderWidth: 2, pointRadius: 0, stack: 'average', order: 1 }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 12, padding: 10 } },
+                tooltip: { callbacks: { label: context => `${context.dataset.label}: ${investmentFormat(context.parsed.y)} ${code}` } }
+            },
+            scales: {
+                x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 8 } },
+                y: { stacked: true, grid: { color: chartGridColor() }, ticks: { maxTicksLimit: 6, callback: value => `${(value / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })}k` } }
+            }
+        }
+    });
 }
 
 function clearHouseHistory(message) {
@@ -217,6 +325,15 @@ function updateHouseView() {
     document.getElementById('houseAddInstallment').hidden = houseHistoryVisible;
     document.getElementById('houseLayout').hidden = houseSimulatorVisible;
     document.getElementById('houseSimulator').hidden = !houseSimulatorVisible;
+    document.getElementById('houseBalancePanel').hidden = houseInterestVisible;
+    document.getElementById('houseInterestPanel').hidden = !houseInterestVisible;
+    document.getElementById('houseHistoryTitle').textContent = houseInterestVisible
+        ? 'Interest paid per month' : 'Equity, debt & interest';
+    for (const [id, selected] of [['houseBalanceChartButton', !houseInterestVisible], ['houseInterestChartButton', houseInterestVisible]]) {
+        const button = document.getElementById(id);
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    }
 }
 
 function renderHouseHistory(entries, interestEntries, value, mortgage, loanAdjustments) {
@@ -231,18 +348,20 @@ function renderHouseHistory(entries, interestEntries, value, mortgage, loanAdjus
         clearHouseHistory('No equity or interest entries to plot.');
         return;
     }
-    const entryDescription = entry => `${entry.date || '—'} · ${entry.source}: ${investmentFormat(entry.amount)} DKK`;
+    const code = AppCurrency.code;
+    const entryDescription = entry => `${entry.date || '—'} · ${entry.source}: ${investmentFormat(AppCurrency.convert(entry.amount))} ${code}`;
     if (typeof Chart === 'undefined') {
         clearHouseHistory('Chart unavailable. Reload the page to try again.');
         return;
     }
-    document.getElementById('houseHistoryChart').setAttribute('aria-label', 'Monthly equity, debt and cumulative interest in DKK. '
-        + history.map(month => `${month.month}: equity ${investmentFormat(month.equity)}, debt ${investmentFormat(month.debt)}, interest ${investmentFormat(month.interest)}`).join('; '));
+    const money = value => AppCurrency.convert(value);
+    document.getElementById('houseHistoryChart').setAttribute('aria-label', `Monthly equity, debt and cumulative interest in ${code}. `
+        + history.map(month => `${month.month}: equity ${investmentFormat(money(month.equity))}, debt ${investmentFormat(money(month.debt))}, interest ${investmentFormat(money(month.interest))}`).join('; '));
     const labels = history.map(month => month.month);
     const datasets = [
-        { label: 'Equity', data: history.map(month => month.equity), borderColor: '#10b981', backgroundColor: '#10b981', tension: 0, pointRadius: 3, borderWidth: 2, hidden: !houseHistoryDatasetVisibility[0] },
-        { label: 'Debt', data: history.map(month => month.debt), borderColor: '#3b6ea5', backgroundColor: '#3b6ea5', tension: 0, pointRadius: 3, borderWidth: 2, hidden: !houseHistoryDatasetVisibility[1] },
-        { label: 'Interest', data: history.map(month => month.interest), borderColor: '#ef4444', backgroundColor: '#ef4444', tension: 0, pointRadius: 3, borderWidth: 2, hidden: !houseHistoryDatasetVisibility[2], yAxisID: 'y' }
+        { label: 'Equity', data: history.map(month => money(month.equity)), borderColor: '#10b981', backgroundColor: '#10b981', tension: 0, pointRadius: 3, borderWidth: 2, hidden: !houseHistoryDatasetVisibility[0] },
+        { label: 'Debt', data: history.map(month => money(month.debt)), borderColor: '#3b6ea5', backgroundColor: '#3b6ea5', tension: 0, pointRadius: 3, borderWidth: 2, hidden: !houseHistoryDatasetVisibility[1] },
+        { label: 'Interest', data: history.map(month => money(month.interest)), borderColor: '#ef4444', backgroundColor: '#ef4444', tension: 0, pointRadius: 3, borderWidth: 2, hidden: !houseHistoryDatasetVisibility[2], yAxisID: 'y' }
     ];
     const afterBody = items => {
         const month = history[items[0].dataIndex];
@@ -269,7 +388,7 @@ function renderHouseHistory(entries, interestEntries, value, mortgage, loanAdjus
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 12, padding: 10 } },
-                    tooltip: { callbacks: { label: context => `${context.dataset.label}: ${investmentFormat(context.parsed.y)} DKK`, afterBody } }
+                    tooltip: { callbacks: { label: context => `${context.dataset.label}: ${investmentFormat(context.parsed.y)} ${AppCurrency.code}`, afterBody } }
                 },
                 scales: {
                     x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 8 } },
@@ -431,7 +550,7 @@ function renderHouse() {
         ready = false;
         status.textContent = 'Add valid mortgage components before calculating House totals.';
     }
-    document.getElementById('houseMortgage').textContent = ready ? investmentFormat(totalMortgage, 2) : '—';
+    document.getElementById('houseMortgage').textContent = ready ? houseMoney(totalMortgage, 2) : '—';
     const interestEntries = [...interest, ...houseStoredInstallments.filter(item => item.entryType === 'interest' || (item.entryType === 'regular' && item.amount < 0))];
     const interestTotal = interestEntries.reduce((sum, item) => sum + item.amount, 0);
     if (!Number.isFinite(interestTotal)) {
@@ -439,7 +558,7 @@ function renderHouse() {
         status.textContent = 'The interest total is too large to calculate.';
     }
     const interestKpi = document.getElementById('houseInterestTotal');
-    interestKpi.textContent = ready ? `${investmentFormat(interestTotal)} DKK` : '—';
+    interestKpi.textContent = ready ? `${houseMoney(interestTotal)} ${AppCurrency.code}` : '—';
     interestKpi.className = ready && interestTotal < 0 ? 'house-interest-negative' : '';
     document.getElementById('houseRetryConfig').hidden = !(houseConfigError || houseEntriesError);
     document.getElementById('houseAddInstallment').disabled = !ready || houseSaving;
@@ -462,10 +581,21 @@ function renderHouse() {
         const source = document.createElement('td');
         source.textContent = item.source;
         const amount = document.createElement('td');
-        amount.textContent = investmentFormat(item.amount);
+        amount.textContent = houseMoney(item.amount);
         amount.className = item.amount < 0 ? 'house-amount-negative' : 'house-amount-positive';
         const actions = document.createElement('td');
         if (item.id !== undefined) {
+            if (HOUSE_EDITABLE_TYPES.includes(item.entryType)) {
+                const edit = document.createElement('button');
+                edit.type = 'button';
+                edit.className = 'house-edit';
+                edit.textContent = '✎';
+                edit.setAttribute('aria-label', `Edit saved installment from ${item.date}`);
+                edit.title = 'Edit';
+                edit.disabled = houseSaving;
+                edit.addEventListener('click', () => openHouseEditor(item));
+                actions.append(edit);
+            }
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'house-remove';
@@ -490,6 +620,7 @@ function renderHouse() {
     const equityLabel = document.getElementById('houseEquityPercent');
     if (!ready || !validValue) {
         clearHouseHistory('History is unavailable until House data and value are valid.');
+        clearHouseInterest('Interest is unavailable until House data is valid.');
         document.getElementById('houseDebt').textContent = '—';
         document.getElementById('houseEquity').textContent = '—';
         debtLabel.textContent = '';
@@ -504,6 +635,7 @@ function renderHouse() {
     const debtPercent = result.debt / value * 100;
     if (![result.equity, result.debt, equityPercent, debtPercent, result.fillTop].every(Number.isFinite)) {
         clearHouseHistory('History is unavailable because the totals are too large to calculate.');
+        clearHouseInterest('Interest is unavailable because the totals are too large to calculate.');
         document.getElementById('houseDebt').textContent = '—';
         document.getElementById('houseEquity').textContent = '—';
         debtLabel.textContent = '';
@@ -513,9 +645,12 @@ function renderHouse() {
         message.textContent = 'The house value and installments are too large to calculate.';
         return;
     }
-    document.getElementById('houseDebt').textContent = investmentFormat(result.debt, 0);
-    document.getElementById('houseEquity').textContent = investmentFormat(result.equity, 0);
-    if (houseHistoryVisible && !houseSimulatorVisible) renderHouseHistory(equityEntries, interestEntries, value, mortgage, loanAdjustments);
+    document.getElementById('houseDebt').textContent = houseMoney(result.debt, 0);
+    document.getElementById('houseEquity').textContent = houseMoney(result.equity, 0);
+    if (houseHistoryVisible && !houseSimulatorVisible) {
+        if (houseInterestVisible) renderHouseInterest(interestEntries);
+        else renderHouseHistory(equityEntries, interestEntries, value, mortgage, loanAdjustments);
+    }
     debtLabel.textContent = `${investmentFormat(debtPercent)}%`;
     equityLabel.textContent = `${investmentFormat(equityPercent)}%`;
     debtLabel.setAttribute('y', String(Math.max(80, result.fillTop / 2)));
@@ -542,7 +677,15 @@ if (typeof document !== 'undefined') {
             houseSimulatorVisible = false;
             houseHistoryVisible = visible;
             updateHouseView();
-            if (!houseHistoryVisible) clearHouseHistory('');
+            if (!houseHistoryVisible) { clearHouseHistory(''); clearHouseInterest(''); }
+            renderHouse();
+        });
+    }
+    for (const [id, interest] of [['houseBalanceChartButton', false], ['houseInterestChartButton', true]]) {
+        document.getElementById(id).addEventListener('click', () => {
+            if (houseInterestVisible === interest) return;
+            houseInterestVisible = interest;
+            updateHouseView();
             renderHouse();
         });
     }
@@ -613,8 +756,30 @@ if (typeof document !== 'undefined') {
     typeInput.addEventListener('change', updateHouseEntryType);
     updateHouseEntryType();
     document.getElementById('houseAddInstallment').addEventListener('click', () => {
-        if (!document.getElementById('houseAddInstallment').disabled && !houseDialog.open) houseDialog.showModal();
+        if (!document.getElementById('houseAddInstallment').disabled && !houseDialog.open) {
+            setHouseDialogMode(null);
+            houseDialog.showModal();
+        }
     });
+    function setHouseDialogMode(item) {
+        houseEditingId = item ? item.id : null;
+        document.getElementById('houseDialogTitle').textContent = item ? 'Edit installment' : 'Add installment';
+        document.getElementById('houseSubmitInstallment').textContent = item ? 'Save changes' : 'Add installment';
+        document.getElementById('houseInstallmentForm').reset();
+        document.getElementById('houseFormStatus').textContent = '';
+        if (item) {
+            document.getElementById('houseInstallmentDate').value = item.date;
+            typeInput.value = item.entryType;
+            conceptInput.value = item.entryType === 'other' ? item.source : '';
+            document.getElementById('houseInstallmentAmount').value = String(item.amount);
+        }
+        updateHouseEntryType();
+    }
+    openHouseEditor = item => {
+        if (houseSaving || houseDialog.open) return;
+        setHouseDialogMode(item);
+        houseDialog.showModal();
+    };
     for (const id of ['houseCloseDialog', 'houseCancelDialog']) {
         document.getElementById(id).addEventListener('click', () => {
             if (!houseSaving && houseDialog.open) houseDialog.close();
@@ -648,13 +813,19 @@ if (typeof document !== 'undefined') {
         document.getElementById('houseFormStatus').textContent = '';
         renderHouse();
         try {
-            const { data, error } = await supabaseClient.from('house_installments')
-                .insert({ entry_date: date, amount, concept: concepts[type], entry_type: type })
-                .select('id, entry_date, amount, concept, entry_type').single();
+            const table = supabaseClient.from('house_installments');
+            const row = { entry_date: date, amount, concept: concepts[type], entry_type: type };
+            const columns = 'id, entry_date, amount, concept, entry_type';
+            const { data, error } = houseEditingId
+                ? await table.update(row).eq('id', houseEditingId).select(columns).single()
+                : await table.insert(row).select(columns).single();
             if (error) throw new Error(error.message);
             const entry = storedHouseInstallment(data);
             if (generation !== houseGeneration) return;
-            houseStoredInstallments.push(entry);
+            const index = houseStoredInstallments.findIndex(item => item.id === entry.id);
+            if (index >= 0) houseStoredInstallments[index] = entry;
+            else houseStoredInstallments.push(entry);
+            houseEditingId = null;
             form.reset();
             updateHouseEntryType();
             if (houseDialog.open) houseDialog.close();

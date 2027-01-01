@@ -1,6 +1,21 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { bankInstallments, bankInterest, calculate, monthlyHistory } = require('../house.js');
+const { bankInstallments, bankInterest, calculate, monthlyHistory, monthlyInterest } = require('../house.js');
+
+test('splits realized monthly interest into Boligfri and Bankloan and ignores the future', () => {
+    const entries = [
+        { sortKey: 20260110, amount: -100, source: 'Interest / adjustment', description: 'Rente t 4698831987' },
+        { sortKey: 20260115, amount: -50, source: 'Interest / adjustment', description: 'Loan interest' },
+        { sortKey: 20260320, amount: 10, source: 'Interest / adjustment', description: 'Refund' },
+        { sortKey: 20260901, amount: -999, source: 'Interest' }
+    ];
+    assert.deepEqual(monthlyInterest(entries, new Date(2026, 2, 31)), [
+        { month: '2026-01', boligfri: 100, bankloan: 50 },
+        { month: '2026-02', boligfri: 0, bankloan: 0 },
+        { month: '2026-03', boligfri: 0, bankloan: -10 }
+    ]);
+    assert.deepEqual(monthlyInterest([], new Date()), []);
+});
 
 test('matches actual bank payments and treats incoming transfers as refunds', () => {
     const rows = [

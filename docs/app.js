@@ -2,20 +2,21 @@
 //  FinanceHome — app.js
 // =====================================================
 
-const EUR_RATE = 7.46;
+// Date helpers, EUR_RATE and AppCurrency (the display currency) live in date-utils.js
 
 // ── State ──────────────────────────────────────────
 let rawData      = [];
 let filteredData = [];
 
-let globalFilters   = { years: [], currency: 'DKK' }; // empty years = "all"
+// empty years = "all"; the currency always follows the app-wide setting
+let globalFilters   = { years: [], get currency() { return AppCurrency.code; } };
 
 // Dashboard KPI scope (derived from the selected overview category)
 let chartFilters = { monthKey: null, typeKey: null, typeLevel: null, kind: null };
 
 // Spending overview state. month: 1-12, or null for the whole-year view.
 let overviewKind = 'expense';
-let overview = { month: null, monthYear: null, category: null, level: 1, scoped: false, sort: null };
+let overview = { month: null, monthYear: null, category: null, sub: null, level: 1, scoped: false, sort: null };
 let _ovTree = [];
 let _ovCtx = null;
 let _ovCategoryNodes = [];
@@ -60,8 +61,7 @@ let activeAuthUserId = null;
 let authGeneration = 0;
 let transactionInsertRequest = 0;
 
-// Highlights tab currency
-let highlightsCurrency = 'DKK';
+// Highlights tab state
 let highlightsCategoryKind = 'expense';
 
 // Year colour palette for YoY charts
@@ -567,16 +567,39 @@ function onYearCheckbox(cb) {
 // =====================================================
 //  DASHBOARD GLOBAL FILTERS
 // =====================================================
-document.getElementById('currencyToggle').addEventListener('click', e => {
-    if (!e.target.classList.contains('toggle-btn')) return;
-    document.querySelectorAll('#currencyToggle .toggle-btn').forEach(b => {
-        const selected = b === e.target;
-        b.classList.toggle('active', selected);
-        b.setAttribute('aria-pressed', String(selected));
-    });
-    globalFilters.currency = e.target.dataset.value;
-    renderDashboard();
-});
+// =====================================================
+//  SETTINGS (display currency, applied app-wide)
+// =====================================================
+function openSettings() {
+    closeTabMenu();
+    const dialog = document.getElementById('settingsDialog');
+    document.querySelectorAll('#settingsCurrency input').forEach(input => { input.checked = input.value === AppCurrency.code; });
+    if (!dialog.open) dialog.showModal();
+}
+
+function closeSettings() {
+    const dialog = document.getElementById('settingsDialog');
+    if (dialog.open) dialog.close();
+}
+
+function setAppCurrency(code) {
+    if (code === AppCurrency.code) return;
+    AppCurrency.set(code);
+    applyCurrency();
+}
+
+// Re-renders every view that shows amounts in the selected currency.
+function applyCurrency() {
+    document.querySelectorAll?.('.cur-code').forEach(el => { el.textContent = AppCurrency.code; });
+    if (typeof renderDashboard === 'function' && filteredData.length) renderDashboard();
+    if (activeTab === 'highlights') renderHighlightsTab();
+    if (typeof renderInvestments === 'function') renderInvestments();
+    if (typeof renderPortfolioTransactions === 'function') renderPortfolioTransactions();
+    if (typeof renderHouse === 'function') renderHouse();
+    if (globalThis.MortgageSimulatorUI && typeof houseSimulatorVisible !== 'undefined' && houseSimulatorVisible) globalThis.MortgageSimulatorUI.render();
+    if (charts.expTrend) renderExpensesTrendChart();
+    if (charts.incTrend) renderIncomeTrendChart();
+}
 
 function applyGlobalFilters() {
     filteredData = rawData.filter(row => {
@@ -881,6 +904,7 @@ const OV_MOBILE_QUERY = '(max-width: 900px)';
 function toggleChartsKind(kind) {
     overviewKind = kind;
     overview.category = null;
+    overview.sub = null;
     overview.scoped = false;
     overview.level = 1;
     closeDrawer();
@@ -952,7 +976,7 @@ function syncOverview() {
     const ctx = overviewContext();
     if (overview.monthYear !== ctx.year) {
         overview.monthYear = ctx.year;
-        overview.month = ctx.lastMonth;
+        overview.month = null;
     } else if (overview.month !== null) {
         overview.month = Math.min(Math.max(overview.month, 1), 12);
     }
@@ -962,9 +986,14 @@ function syncOverview() {
         overview.category = _ovTree.length ? _ovTree[0].key : null;
         overview.scoped = false;
         overview.level = 1;
+        overview.sub = null;
     }
+    const activeCategory = _ovTree.find(c => c.key === overview.category);
+    if (overview.sub !== null && !activeCategory?.subs.some(s => s.key === overview.sub)) overview.sub = null;
     chartFilters = overview.scoped
-        ? { monthKey: null, typeKey: overview.category, typeLevel: 'Type', kind: overviewKind }
+        ? (overview.sub !== null && overview.sub !== ''
+            ? { monthKey: null, typeKey: overview.sub, typeLevel: 'Expense', typeParent: overview.category, kind: overviewKind }
+            : { monthKey: null, typeKey: overview.category, typeLevel: 'Type', kind: overviewKind })
         : { monthKey: null, typeKey: null, typeLevel: null, kind: null };
 }
 
@@ -1006,13 +1035,19 @@ function formatOverviewAmount(value) {
 }
 
 function overviewSparkHtml(node) {
-    const max = Math.max(...node.months, 0);
-    const lit = overview.month ?? _ovCtx.lastMonth;
+    const maxPos = Math.max(...node.months, 0);
+    const maxNeg = Math.max(...node.months.map(v => -v), 0);
+    const range = maxPos + maxNeg;
+    // Negative months (e.g. tax returns) hang below a baseline; without any the baseline is the bottom edge.
+    const scale = range > 0 ? 28 / range : 0;
+    const base = maxNeg > 0 ? 1 + maxPos * scale : 30;
+    const lit = overview.month;
     const bars = node.months.map((value, i) => {
-        const height = value > 0 && max > 0 ? Math.max(2, (value / max) * 28) : 1;
+        const height = value !== 0 && scale > 0 ? Math.max(2, Math.abs(value) * scale) : 1;
+        const y = value < 0 ? base : base - height;
         const month = i + 1;
-        const cls = `sm${month === lit ? ' on' : ''}${month > _ovCtx.lastMonth ? ' future' : ''}`;
-        return `<g class="${cls}" data-month="${month}"><rect class="sb" x="${i * 10 + 1.5}" y="${(30 - height).toFixed(1)}" width="7" height="${height.toFixed(1)}"/>`
+        const cls = `sm${value < 0 ? ' neg' : ''}${month === lit ? ' on' : ''}${month > _ovCtx.lastMonth ? ' future' : ''}`;
+        return `<g class="${cls}" data-month="${month}"><rect class="sb" x="${i * 10 + 1.5}" y="${y.toFixed(1)}" width="7" height="${height.toFixed(1)}"/>`
             + `<rect class="sh" x="${i * 10}" y="0" width="10" height="30"/></g>`;
     });
     return `<svg class="ov-spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true" focusable="false">${bars.join('')}</svg>`;
@@ -1079,7 +1114,7 @@ function renderOverview() {
     } else {
         const rightMax = Math.max(..._ovSubNodes.map(s => shareOf(s, parentValue)), 0);
         right.innerHTML = _ovSubNodes.map((s, i) =>
-            overviewRowHtml('right', i, s, shareOf(s, parentValue), rightMax, false)).join('');
+            overviewRowHtml('right', i, s, shareOf(s, parentValue), rightMax, s.key === overview.sub)).join('');
     }
 }
 
@@ -1113,16 +1148,19 @@ function stepOverviewMonth(delta) {
 }
 
 // Clicking a sparkline bar selects its month; clicking the selected month again returns to Year.
+// Returns false when the month is not selectable (it lies after the current month).
 function toggleOverviewBarMonth(month) {
-    if (!_ovCtx || month < 1 || month > _ovCtx.lastMonth) return;
+    if (!_ovCtx || month < 1 || month > _ovCtx.lastMonth) return false;
     if (overview.month === month) selectOverviewYear();
     else selectOverviewMonth(month);
+    return true;
 }
 
 function selectOverviewCategory(index) {
     const category = _ovCategoryNodes[index];
     if (!category) return;
     overview.category = category.key;
+    overview.sub = null;
     overview.scoped = true;
     overview.level = 2;
     closeDrawer();
@@ -1152,6 +1190,10 @@ function openOverviewDrawer(category, sub = null) {
 }
 
 function openOverviewCategoryDrawer() {
+    if (overview.sub !== null) {
+        overview.sub = null;
+        renderDashboard();
+    }
     openOverviewDrawer(_ovTree.find(c => c.key === overview.category));
 }
 
@@ -1196,15 +1238,26 @@ function showOverviewTooltip(e) {
 
 function onOverviewPanelClick(e) {
     const bar = e.target.closest('.sm');
-    if (bar) {
-        toggleOverviewBarMonth(Number(bar.dataset.month));
-        return;
-    }
     const row = e.target.closest('.ov-row');
     const node = row && overviewNodeForRow(row);
+    if (bar) {
+        // The month changes and the drawer opens for the clicked row's transactions.
+        if (toggleOverviewBarMonth(Number(bar.dataset.month)) && node) {
+            if (row.dataset.col === 'left') openOverviewDrawer(node);
+            else openOverviewDrawer(_ovTree.find(c => c.key === overview.category), node);
+        }
+        return;
+    }
     if (!node) return;
     if (row.dataset.col === 'left') selectOverviewCategory(Number(row.dataset.index));
-    else openOverviewDrawer(_ovTree.find(c => c.key === overview.category), node);
+    else selectOverviewSub(node);
+}
+
+function selectOverviewSub(sub) {
+    overview.sub = sub.key;
+    overview.scoped = true;
+    renderDashboard();
+    openOverviewDrawer(_ovTree.find(c => c.key === overview.category), sub);
 }
 
 // Switching between the mobile and desktop layouts starts over at level 1.
@@ -2187,10 +2240,6 @@ function showToast(msg, type='info') {
 // =====================================================
 //  HIGHLIGHTS TAB
 // =====================================================
-function setHighlightsCurrency(cur) {
-    highlightsCurrency = cur;
-    renderHighlightsTab();
-}
 function setHighlightsCategoryKind(kind) {
     highlightsCategoryKind = kind;
     renderHighlightsTab();
@@ -2225,7 +2274,7 @@ function renderHighlightsTab() {
         charts.highlightsCategories = null;
     }
 
-    const cur = highlightsCurrency;
+    const cur = AppCurrency.code;
     const fmt = v => iFormatMoney(iDisp(v, cur), cur);
 
     const analyticsReal = getHighlightsAnalyticsRows();
@@ -2240,17 +2289,9 @@ function renderHighlightsTab() {
     const filterHtml = `
     <section class="filters-bar hl-filter-bar">
         <div class="filter-group">
-            <label>Year</label>
             <div class="ms-wrap" id="hlYearMsWrap">
                 <button class="ms-trigger" id="hlYearMsTrigger" type="button" onclick="toggleMs('hlYearMs')">All Years ▾</button>
                 <div class="ms-panel" id="hlYearMsPanel"></div>
-            </div>
-        </div>
-        <div class="filter-group">
-            <label>Currency</label>
-            <div class="toggle-group">
-                <button class="toggle-btn ${cur === 'DKK' ? 'active' : ''}" onclick="setHighlightsCurrency('DKK')">DKK</button>
-                <button class="toggle-btn ${cur === 'EUR' ? 'active' : ''}" onclick="setHighlightsCurrency('EUR')">EUR</button>
             </div>
         </div>
         <div class="filter-group hl-quick-facts-filter">
@@ -2685,6 +2726,7 @@ function renderHighlightsSavingsChart(rows, selectedYears, currency) {
         window.addEventListener('resize', updateSubtabHeight);
         updateSubtabHeight();
         initOverview();
+        document.querySelectorAll('.cur-code').forEach(el => { el.textContent = AppCurrency.code; });
         const monthlyLayoutObserver = new ResizeObserver(scheduleMonthlyPageSize);
         for (const selector of ['.home-subtab-bar', '.monthly-view-kpis', '.monthly-view-toolbar', '#monthlyPagination', '#transactionInsertDate']) {
             monthlyLayoutObserver.observe(document.querySelector(selector));

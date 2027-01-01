@@ -283,6 +283,8 @@ const overviewRows = [
 
 test('overview shows shares per level and KPIs follow the selected category', () => {
     const { context, elements } = setupOverview(overviewRows);
+    assert.equal(vm.runInContext('overview.month', context), null);
+    vm.runInContext('selectOverviewMonth(12)', context);
 
     const left = elements.get('ovLeftRows').innerHTML;
     assert.match(left, /Home[\s\S]*60\.0%/);
@@ -304,6 +306,41 @@ test('overview shows shares per level and KPIs follow the selected category', ()
     assert.equal(elements.get('ovPanel').attributes['data-level'], '2');
 });
 
+test('sub-category selection scopes the KPIs and bars open the drawer for their month', () => {
+    const { context, elements } = setupOverview(overviewRows);
+    vm.runInContext('selectOverviewCategory(1)', context);
+    const sub = vm.runInContext('_ovSubNodes.find(s => s.key === "Dining")', context);
+    vm.runInContext(`selectOverviewSub(_ovSubNodes.find(s => s.key === "Dining"))`, context);
+    assert.equal(sub.total, 100);
+    assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(100)', context).replace(/\s*kr\.$/, ''));
+    assert.equal(elements.get('transactionDrawer').classList.contains('open'), true);
+
+    const row = { dataset: { col: 'left', index: '0' }, closest() { return this; } };
+    const bar = { dataset: { month: '11' }, closest(selector) { return selector === '.sm' ? bar : row; } };
+    context.__event = { target: bar };
+    vm.runInContext('onOverviewPanelClick(__event)', context);
+    assert.equal(vm.runInContext('overview.month', context), 11);
+    assert.equal(vm.runInContext('drawerData.length', context), 1);
+});
+
+test('switching the app currency re-renders the KPIs in EUR', () => {
+    const { context, elements } = setupOverview(overviewRows);
+    vm.runInContext("setAppCurrency('EUR')", context);
+    assert.equal(vm.runInContext('globalFilters.currency', context), 'EUR');
+    assert.equal(elements.get('kpiExpTotal').textContent, vm.runInContext('formatMoney(2100 / EUR_RATE)', context).replace(/\s*€$/, ''));
+    vm.runInContext("setAppCurrency('DKK')", context);
+    assert.equal(vm.runInContext('globalFilters.currency', context), 'DKK');
+});
+
+test('sparklines draw negative months below the baseline', () => {
+    const { context } = setupOverview(overviewRows);
+    const html = vm.runInContext(`overviewSparkHtml({ months: [100, -50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })`, context);
+    assert.match(html, /class="sm neg"/);
+    const [positive, negative] = [...html.matchAll(/class="sb" x="[\d.]+" y="([\d.]+)" width="7" height="([\d.]+)"/g)];
+    assert.ok(Number(negative[1]) > 0 && Number(negative[2]) > 0);
+    assert.ok(Number(negative[1]) >= Number(positive[1]) + Number(positive[2]) - 0.1);
+});
+
 test('overview drawer lists only the selected period and closes on category change', () => {
     const { context, elements } = setupOverview(overviewRows);
 
@@ -322,8 +359,10 @@ test('overview drawer lists only the selected period and closes on category chan
 test('overview period control steps within the year and bars toggle back to Year', () => {
     const { context, elements } = setupOverview(overviewRows);
 
+    assert.equal(vm.runInContext('overview.month', context), null);
+    assert.equal(elements.get('ovMonth').textContent, 'Year');
+    vm.runInContext('selectOverviewMonth(null)', context);
     assert.equal(vm.runInContext('overview.month', context), 12);
-    assert.equal(elements.get('ovNext').disabled, false);
     vm.runInContext('stepOverviewMonth(1)', context);
     assert.equal(vm.runInContext('overview.month', context), null);
     assert.equal(elements.get('ovMonth').textContent, 'Year');
@@ -354,6 +393,7 @@ test('allows future months through December before the current-year view', () =>
         overviewContext = () => realOverviewContext(new Date(2026, 2, 10));
         overview.monthYear = null;
         renderDashboard();
+        selectOverviewMonth(null);
         stepOverviewMonth(1);
         renderDashboard();
     `, context);

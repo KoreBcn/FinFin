@@ -100,9 +100,16 @@ function setup(configRequest = async () => ({
                     return Promise.resolve({ data: database.rows.slice(from, to + 1), error: null });
                 },
                 insert(value) { operation = 'insert'; payload = value; return this; },
+                update(value) { operation = 'update'; payload = value; return this; },
                 delete() { operation = 'delete'; return this; },
                 eq(field, value) { assert.equal(field, 'id'); id = value; return this; },
                 single() {
+                    if (operation === 'update') {
+                        const row = database.rows.find(item => item.id === id);
+                        if (!row) return Promise.resolve({ error: { message: 'Not found' } });
+                        Object.assign(row, payload);
+                        return Promise.resolve({ data: row, error: null });
+                    }
                     if (operation === 'insert') {
                         if (database.saveError) return Promise.resolve({ error: { message: database.saveError } });
                         const row = { entry_type: 'regular', ...payload, id: `saved-${database.nextId++}` };
@@ -389,6 +396,37 @@ test('aggregates mortgage components without treating them as equity payments or
     await vm.runInContext('deleteHouseInstallment("fees")', context);
     assert.equal(elements.get('houseMortgage').textContent, '6,049,999.50');
     assert.equal(elements.get('houseInterestTotal').textContent, '-30.00 DKK');
+});
+
+test('edits a manually saved entry in place and shows monthly interest by category', async () => {
+    const { context, elements, database } = setup();
+    await vm.runInContext('openHouse()', context);
+    const form = elements.get('houseInstallmentForm');
+    elements.get('houseInstallmentDate').value = '2026-03-01';
+    elements.get('houseInstallmentAmount').value = '-100';
+    elements.get('houseInstallmentType').value = 'interest';
+    await form.listeners.submit({ preventDefault() {}, currentTarget: form });
+    assert.equal(database.rows.length, 2);
+
+    const item = vm.runInContext('houseStoredInstallments.find(entry => entry.entryType === "interest")', context);
+    vm.runInContext('houseEditingId = null', context);
+    elements.get('houseInstallmentsButton').listeners.click();
+    vm.runInContext('openHouseEditor(houseStoredInstallments.find(entry => entry.entryType === "interest"))', context);
+    assert.equal(elements.get('houseDialogTitle').textContent, 'Edit installment');
+    assert.equal(elements.get('houseInstallmentAmount').value, '-100');
+    elements.get('houseInstallmentAmount').value = '-250';
+    await form.listeners.submit({ preventDefault() {}, currentTarget: form });
+    assert.equal(database.rows.length, 2);
+    assert.equal(database.rows[1].amount, -250);
+    assert.equal(vm.runInContext('houseStoredInstallments.filter(entry => entry.id === "' + item.id + '").length', context), 1);
+    assert.equal(elements.get('houseInterestTotal').textContent, '-250.00 DKK');
+
+    elements.get('houseGraphButton').listeners.click();
+    elements.get('houseInterestChartButton').listeners.click();
+    const chart = vm.runInContext('charts.houseInterest', context);
+    assert.deepEqual([...new Set(chart.data.datasets.map(dataset => dataset.label))], ['Boligfri', 'Bankloan', '3-month average', 'Average']);
+    assert.equal(chart.data.datasets[2].data[0], 250);
+    assert.equal(chart.data.datasets[1].data.reduce((sum, value) => sum + value, 0), 250);
 });
 
 test('saves typed loan and other entries without changing equity or interest', async () => {

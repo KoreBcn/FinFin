@@ -12,7 +12,7 @@
     <link rel="alternate icon" href="icons/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <title>MollerupFin</title>
-    <link rel="stylesheet" href="styles.css?v=96">
+    <link rel="stylesheet" href="styles.css?v=105">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 </head>
@@ -55,6 +55,9 @@
                 <button class="tab-btn" onclick="switchTab('mortgage')">
                     🏠 Mortgage
                 </button>
+                <button class="tab-btn" type="button" onclick="openSettings()">
+                    ⚙️ Settings
+                </button>
             </div>
         </nav>
         <div class="account-controls">
@@ -67,6 +70,22 @@
         </div>
     </div>
 </header>
+
+<!-- Settings dialog (opened from the menu) -->
+<dialog id="settingsDialog" class="modal house-dialog" aria-labelledby="settingsTitle">
+    <div class="modal-header">
+        <h2 id="settingsTitle">Settings</h2>
+        <button type="button" class="modal-close" aria-label="Close settings" onclick="closeSettings()">✕</button>
+    </div>
+    <div class="house-form">
+        <fieldset id="settingsCurrency" class="settings-group">
+            <legend>Currency</legend>
+            <label class="checkbox-label"><input type="radio" name="appCurrency" value="DKK" onchange="setAppCurrency('DKK')"> Danish kroner (DKK)</label>
+            <label class="checkbox-label"><input type="radio" name="appCurrency" value="EUR" onchange="setAppCurrency('EUR')"> Euros (EUR)</label>
+        </fieldset>
+        <p class="house-note">Applies to all amounts shown in the app. Amounts you enter in forms are still in DKK.</p>
+    </div>
+</dialog>
 
 <!-- Add / Edit Transaction Modal -->
 <div class="modal-overlay" id="txModal" onclick="handleTxModalClick(event)">
@@ -316,18 +335,12 @@
                     <button type="button" id="ovNext" aria-label="Next period" onclick="stepOverviewMonth(1)">›</button>
                 </div>
             </div>
-            <div class="filter-group">
-                <div class="toggle-group" id="currencyToggle" role="group" aria-label="Currency">
-                    <button type="button" class="toggle-btn active" data-value="DKK" aria-label="Danish kroner" aria-pressed="true" title="Danish kroner">kr</button>
-                    <button type="button" class="toggle-btn" data-value="EUR" aria-label="Euros" aria-pressed="false" title="Euros">€</button>
-                </div>
-            </div>
-            <div class="filter-group">
+            <div class="filter-group dashboard-kind-filter">
                 <div class="toggle-group" role="group" aria-label="Overview type">
                     <button class="toggle-btn charts-kind-btn active" data-kind="expense"
-                        type="button" aria-label="Expenses" aria-pressed="true" title="Expenses" onclick="toggleChartsKind('expense')">💸</button>
+                        type="button" aria-label="Expenses" aria-pressed="true" title="Expenses" onclick="toggleChartsKind('expense')">💸 <span class="kind-long">Expenses</span><span class="kind-short">Exp</span></button>
                     <button class="toggle-btn charts-kind-btn" data-kind="saving"
-                        type="button" aria-label="Income" aria-pressed="false" title="Income" onclick="toggleChartsKind('saving')">💰</button>
+                        type="button" aria-label="Income" aria-pressed="false" title="Income" onclick="toggleChartsKind('saving')">💰 <span class="kind-long">Income</span><span class="kind-short">Inc</span></button>
                 </div>
             </div>
         </section>
@@ -488,10 +501,10 @@
                         <th scope="col" id="investment-sort-type"><button type="button" onclick="sortInvestments('type')">Type<span aria-hidden="true"></span></button></th>
                         <th scope="col" id="investment-sort-qty"><button type="button" onclick="sortInvestments('qty')">Qty<span aria-hidden="true"></span></button></th>
                         <th scope="col" id="investment-sort-price"><button type="button" onclick="sortInvestments('price')">Price<span aria-hidden="true"></span></button></th>
-                        <th scope="col" id="investment-sort-value"><button type="button" onclick="sortInvestments('value')">Current value DKK<span aria-hidden="true"></span></button></th>
+                        <th scope="col" id="investment-sort-value"><button type="button" onclick="sortInvestments('value')">Current value <span class="cur-code">DKK</span><span aria-hidden="true"></span></button></th>
                         <th scope="col" id="investment-sort-portfolio"><button type="button" onclick="sortInvestments('portfolio')">Portfolio %<span aria-hidden="true"></span></button></th>
                         <th scope="col" id="investment-sort-today"><button type="button" onclick="sortInvestments('today')">Today %<span aria-hidden="true"></span></button></th>
-                        <th scope="col" id="investment-sort-pnl"><button type="button" onclick="sortInvestments('pnl')">Net P/L DKK<span aria-hidden="true"></span></button></th>
+                        <th scope="col" id="investment-sort-pnl"><button type="button" onclick="sortInvestments('pnl')">Net P/L <span class="cur-code">DKK</span><span aria-hidden="true"></span></button></th>
                         <th scope="col" id="investment-sort-return"><button type="button" onclick="sortInvestments('return')">Return %<span aria-hidden="true"></span></button></th>
                         <th scope="col" aria-label="Edit item or refresh price"></th>
                     </tr></thead>
@@ -503,7 +516,7 @@
                 <p id="portfolioTransactionStatus" class="investment-note" role="status" aria-live="polite"></p>
                 <div class="tx-table-wrap portfolio-transaction-table-wrap">
                     <table class="tx-table portfolio-transaction-table">
-                        <thead><tr><th>Date</th><th>Action</th><th>Ticker</th><th>Quantity</th><th>Price / unit</th><th>Exchange rate</th><th>Commission</th><th>Fees DKK</th><th>Total cost DKK</th><th>Local value</th><th>Actions</th></tr></thead>
+                        <thead><tr><th>Date</th><th>Action</th><th>Ticker</th><th>Quantity</th><th>Price / unit</th><th>Exchange rate</th><th>Commission</th><th>Fees <span class="cur-code">DKK</span></th><th>Total cost <span class="cur-code">DKK</span></th><th>Local value</th><th>Actions</th></tr></thead>
                         <tbody id="portfolioTransactionBody"></tbody>
                     </table>
                 </div>
@@ -577,7 +590,7 @@
             </div>
             <div class="investment-pnl-table-wrap">
                 <table id="investmentPnlDialogTable" class="analytics-table" hidden>
-                    <thead><tr><th id="investmentPnlDialogNameHeading" scope="col">Platform</th><th scope="col">Value DKK</th><th scope="col">Portfolio %</th><th scope="col">Net P/L DKK</th></tr></thead>
+                    <thead><tr><th id="investmentPnlDialogNameHeading" scope="col">Platform</th><th scope="col">Value <span class="cur-code">DKK</span></th><th scope="col">Portfolio %</th><th scope="col">Net P/L <span class="cur-code">DKK</span></th></tr></thead>
                     <tbody id="investmentPnlDialogTableBody"></tbody>
                 </table>
             </div>
@@ -599,7 +612,7 @@
                 <button id="houseGraphButton" class="investment-subtab active" type="button" role="tab"
                     aria-controls="houseHistory" aria-selected="true">Overview</button>
                 <button id="houseInstallmentsButton" class="investment-subtab" type="button" role="tab"
-                    aria-controls="houseTableView" aria-selected="false">Installments</button>
+                    aria-controls="houseTableView" aria-selected="false">Transactions</button>
                 <button id="houseSimulatorButton" class="investment-subtab" type="button" role="tab"
                     aria-controls="houseSimulator" aria-selected="false">Simulator</button>
             </div>
@@ -614,17 +627,34 @@
                 <button id="houseRetryConfig" class="btn-secondary" type="button" hidden>Retry configuration</button>
                 <p id="houseActionStatus" class="house-note" role="status" aria-live="polite"></p>
                 <section id="houseHistory" class="house-history" role="tabpanel" aria-labelledby="houseGraphButton">
-                    <h3 id="houseHistoryTitle">Equity, debt &amp; interest over time</h3>
-                    <p class="house-note">Month-end estimates use the current house value and original mortgage components; extra loans and other adjustments apply from their entry date. Select Interest to see cumulative costs as positive amounts; refunds reduce the total.</p>
-                    <p id="houseHistoryStatus" class="house-note" role="status" aria-live="polite"></p>
-                    <div id="houseHistoryChartWrap" class="house-history-chart" hidden>
-                        <canvas id="houseHistoryChart" role="img" aria-label="Monthly equity, debt and cumulative interest in DKK"></canvas>
+                    <div class="house-history-head">
+                        <h3 id="houseHistoryTitle">Equity, debt &amp; interest</h3>
+                        <div class="house-history-controls">
+                            <div class="toggle-group house-chart-toggle" role="group" aria-label="Overview chart">
+                                <button id="houseBalanceChartButton" class="toggle-btn active" type="button" aria-pressed="true" aria-label="Balance" title="Balance"><span class="chart-icon" aria-hidden="true">🏠</span><span class="chart-label">Balance</span></button>
+                                <button id="houseInterestChartButton" class="toggle-btn" type="button" aria-pressed="false" aria-label="Interest paid" title="Interest paid"><span class="chart-icon" aria-hidden="true">💸</span><span class="chart-label">Interest paid</span></button>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="houseBalancePanel">
+                        <p id="houseHistoryStatus" class="house-note" role="status" aria-live="polite"></p>
+                        <div id="houseHistoryChartWrap" class="house-history-chart" hidden>
+                            <canvas id="houseHistoryChart" role="img" aria-label="Monthly equity, debt and cumulative interest in DKK"></canvas>
+                        </div>
+                        <p class="house-note">Month-end estimates use the current house value and original mortgage components; extra loans and other adjustments apply from their entry date. Select Interest to see cumulative costs as positive amounts; refunds reduce the total.</p>
+                    </div>
+                    <div id="houseInterestPanel" hidden>
+                        <p id="houseInterestStatus" class="house-note" role="status" aria-live="polite"></p>
+                        <div id="houseInterestChartWrap" class="house-history-chart" hidden>
+                            <canvas id="houseInterestChart" role="img" aria-label="Monthly interest paid in DKK"></canvas>
+                        </div>
+                        <p class="house-note">Realized interest paid each month, split into Boligfri (transactions mentioning 4698831987) and Bankloan (all other interest). The lines show the trailing 3-month average and the overall average (total interest divided by the months available).</p>
                     </div>
                 </section>
                 <div id="houseTableView" class="house-table-view" role="tabpanel" aria-labelledby="houseInstallmentsButton" hidden>
                     <div class="house-table-wrap">
                         <table class="house-table">
-                            <thead><tr><th>Date</th><th>Concept</th><th>Amount DKK</th><th></th></tr></thead>
+                            <thead><tr><th>Date</th><th>Concept</th><th>Amount <span class="cur-code">DKK</span></th><th></th></tr></thead>
                             <tbody id="houseInstallmentsBody"></tbody>
                         </table>
                     </div>
@@ -772,12 +802,12 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
-<script src="date-utils.js?v=1"></script>
+<script src="date-utils.js?v=2"></script>
 <script src="investment-math.js?v=1"></script>
-<script src="investments.js?v=37"></script>
-<script src="mortgage-simulator.js?v=11"></script>
-<script src="house.js?v=22"></script>
-<script src="app.js?v=41"></script>
+<script src="investments.js?v=38"></script>
+<script src="mortgage-simulator.js?v=12"></script>
+<script src="house.js?v=30"></script>
+<script src="app.js?v=45"></script>
     <script>
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     </script>

@@ -103,6 +103,10 @@ function investmentFormat(value, decimals = 2) {
     return Number.isFinite(value) ? value.toLocaleString('en-GB', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) : '—';
 }
 
+function investmentMoney(value, decimals = 2) {
+    return investmentFormat(AppCurrency.convert(value), decimals);
+}
+
 function investmentSign(element, value) {
     if (Number.isFinite(value) && value !== 0) {
         element.classList.add(value < 0 ? 'investment-negative' : 'investment-positive');
@@ -203,7 +207,7 @@ function renderInvestmentPnlTrend(coverage) {
             datasets: series.map((entry, index) => {
                 const color = palette[entry.type] || fallback[index % fallback.length];
                 return {
-                    label: entry.type, raw: entry.values, data: [],
+                    label: entry.type, raw: entry.values.map(value => AppCurrency.convert(value)), data: [],
                     borderColor: color, backgroundColor: `${color}99`,
                     pointRadius: dates.length > 60 ? 0 : 3, borderWidth: 1.5, tension: 0.2, fill: 'origin'
                 };
@@ -225,7 +229,7 @@ function renderInvestmentPnlTrend(coverage) {
                 },
                 tooltip: { callbacks: {
                     title: items => dateLabel(items[0].parsed.x),
-                    label: item => ` ${item.dataset.label}: ${investmentFormat(item.dataset.raw[item.dataIndex])} DKK`
+                    label: item => ` ${item.dataset.label}: ${investmentFormat(item.dataset.raw[item.dataIndex])} ${AppCurrency.code}`
                 } }
             },
             scales: {
@@ -290,9 +294,9 @@ function renderInvestmentAnalyticsTable(body, coverage, performers) {
         const partialPnl = row.pnlPartial && row.pnl !== null ? ' *' : '';
         for (const [label, text, sign] of [
             [performers ? 'Position' : 'Platform', row.label, null],
-            ['Value DKK', investmentFormat(row.value) + partialValue, null],
+            [`Value ${AppCurrency.code}`, investmentMoney(row.value) + partialValue, null],
             ['Portfolio %', investmentPercent(percent) + partialValue, null],
-            ['Net P/L DKK', investmentFormat(row.pnl) + partialPnl, row.pnl]
+            [`Net P/L ${AppCurrency.code}`, investmentMoney(row.pnl) + partialPnl, row.pnl]
         ]) {
             const cell = document.createElement('td');
             cell.dataset.label = label;
@@ -382,9 +386,9 @@ function renderInvestments() {
     const heatValues = values.filter(Number.isFinite);
     const heatMin = heatValues.reduce((min, value) => Math.min(min, value), Infinity);
     const heatMax = heatValues.reduce((max, value) => Math.max(max, value), -Infinity);
-    document.getElementById('investmentPortfolioSize').textContent = known ? `${investmentFormat(total, 0)} DKK` : '—';
+    document.getElementById('investmentPortfolioSize').textContent = known ? `${investmentMoney(total, 0)} ${AppCurrency.code}` : '—';
     const pnlKpi = document.getElementById('investmentPortfolioPnl');
-    pnlKpi.textContent = pnlKnown ? `${investmentFormat(totalPnl, 0)} DKK` : '—';
+    pnlKpi.textContent = pnlKnown ? `${investmentMoney(totalPnl, 0)} ${AppCurrency.code}` : '—';
     pnlKpi.className = `kpi-real${pnlKnown && totalPnl !== 0 ? (totalPnl < 0 ? ' investment-negative' : ' investment-positive') : ''}`;
     document.getElementById('investmentCoverage').textContent = visiblePositions.length && known < visiblePositions.length
         ? `${known} of ${visiblePositions.length} open positions valued; totals exclude the remainder.`
@@ -454,10 +458,10 @@ function renderInvestments() {
             { key: 'type', label: 'Type', text: p.type },
             { key: 'qty', label: 'Qty', text: crowdlending || p.quantityUnknown ? '—' : investmentFormat(p.quantity) },
             { key: 'price', label: 'Price', text: Number.isFinite(quote?.price) ? `${investmentFormat(quote.price)} ${quote.currency}` : '—' },
-            { key: 'value', label: 'Current value DKK', text: investmentFormat(value) },
+            { key: 'value', label: `Current value ${AppCurrency.code}`, text: investmentMoney(value) },
             { key: 'portfolio', label: 'Portfolio %', text: investmentPercent(portfolioPercent) },
             { key: 'today', label: 'Today %', text: investmentPercent(quote?.today), sign: quote?.today },
-            { key: 'pnl', label: 'Net P/L DKK', text: investmentFormat(pnl), sign: pnl },
+            { key: 'pnl', label: `Net P/L ${AppCurrency.code}`, text: investmentMoney(pnl), sign: pnl },
             { key: 'return', label: 'Return %', text: investmentPercent(returnPercent), sign: returnPercent },
             { key: 'actions', label: '', text: '' }
         ];
@@ -491,10 +495,10 @@ function renderInvestments() {
                 popup.className = 'investment-popup investment-info-popup';
                 [
                     ['Platform', p.platform, ''],
-                    ['Bought DKK', investmentFormat(p.bought), 'investment-negative'],
-                    ['Sold DKK', investmentFormat(p.sold), 'investment-positive'],
-                    ['Fees DKK', investmentFormat(p.fees), 'investment-negative'],
-                    ['Dividends DKK', investmentFormat(p.dividends), 'investment-positive']
+                    [`Bought ${AppCurrency.code}`, investmentMoney(p.bought), 'investment-negative'],
+                    [`Sold ${AppCurrency.code}`, investmentMoney(p.sold), 'investment-positive'],
+                    [`Fees ${AppCurrency.code}`, investmentMoney(p.fees), 'investment-negative'],
+                    [`Dividends ${AppCurrency.code}`, investmentMoney(p.dividends), 'investment-positive']
                 ].forEach(([label, amount, color]) => {
                     const line = document.createElement('div');
                     const title = document.createElement('strong');
@@ -655,7 +659,7 @@ function renderPortfolioTransactions() {
     const fields = [
         ['transaction_date', 'Date'], ['action', 'Action'], ['ticker', 'Ticker'], ['quantity', 'Quantity'],
         ['price_per_unit', 'Price / unit'], ['exchange_rate', 'Exchange rate'], ['commission', 'Commission'],
-        ['fees', 'Fees DKK'], ['total_cost', 'Total cost DKK'], ['local_value', 'Local value']
+        ['fees', `Fees ${AppCurrency.code}`], ['total_cost', `Total cost ${AppCurrency.code}`], ['local_value', 'Local value']
     ];
     rows.slice((portfolioTransactionPage - 1) * portfolioTransactionPageSize, portfolioTransactionPage * portfolioTransactionPageSize).forEach(row => {
         const tr = document.createElement('tr');
@@ -683,6 +687,9 @@ function renderPortfolioTransactions() {
             const td = document.createElement('td');
             td.dataset.label = label;
             td.textContent = row[field] || '—';
+            if ((field === 'fees' || field === 'total_cost') && AppCurrency.code !== 'DKK' && row[field] && Number.isFinite(Number(row[field]))) {
+                td.textContent = investmentMoney(Number(row[field]));
+            }
             if (field === 'ticker') {
                 td.textContent = '';
                 td.className = 'portfolio-transaction-ticker';

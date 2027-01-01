@@ -115,7 +115,9 @@ if (typeof document !== 'undefined') {
     const simulatorPayments = document.getElementById('simulatorPayments');
     const simulatorSections = ['Financing', 'Rent', 'Payments'];
     let simulatorChart = null;
-    const formatSimulator = value => `${new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 }).format(value)} DKK`;
+    const simulatorCurrency = () => (typeof AppCurrency === 'undefined' ? 'DKK' : AppCurrency.code);
+    const toCurrency = value => (typeof AppCurrency === 'undefined' ? value : AppCurrency.convert(value));
+    const formatSimulator = value => `${new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 }).format(toCurrency(value))} ${simulatorCurrency()}`;
     const simulatorText = (id, value) => { document.getElementById(id).textContent = value; };
 
     function selectSimulatorSection(section) {
@@ -192,13 +194,13 @@ if (typeof document !== 'undefined') {
             data: {
                 labels: result.months.map(item => monthFormat.format(new Date(Date.UTC(2026, item.month, 1)))),
                 datasets: [
-                    { label: 'Boliglån interest', data: result.months.map(item => item.mortgageInterest), backgroundColor: '#d94a4a', stack: 'cost' },
-                    { label: 'Bank loan interest', data: result.months.map(item => item.bankInterest), backgroundColor: '#f99391', stack: 'cost' },
-                    { label: 'Boliglån principal', data: result.months.map(item => item.mortgagePrincipal), backgroundColor: '#2865b3', stack: 'cost' },
-                    { label: 'Bank loan principal', data: result.months.map(item => item.bankPrincipal), backgroundColor: '#80b9f1', stack: 'cost' },
-                    { label: 'Estimated tax benefit', data: result.months.map(item => item.benefit ? -item.benefit : 0), backgroundColor: '#10b981', stack: 'cost' },
-                    line('Rent (+2% / year)', result.months.map(item => item.rent), '#d97706', { borderDash: [2, 4] }),
-                    line('Estimated equity', result.months.map(item => item.equity), '#7c3aed', { yAxisID: 'equity' }),
+                    { label: 'Boliglån interest', data: result.months.map(item => toCurrency(item.mortgageInterest)), backgroundColor: '#d94a4a', stack: 'cost' },
+                    { label: 'Bank loan interest', data: result.months.map(item => toCurrency(item.bankInterest)), backgroundColor: '#f99391', stack: 'cost' },
+                    { label: 'Boliglån principal', data: result.months.map(item => toCurrency(item.mortgagePrincipal)), backgroundColor: '#2865b3', stack: 'cost' },
+                    { label: 'Bank loan principal', data: result.months.map(item => toCurrency(item.bankPrincipal)), backgroundColor: '#80b9f1', stack: 'cost' },
+                    { label: 'Estimated tax benefit', data: result.months.map(item => item.benefit ? toCurrency(-item.benefit) : 0), backgroundColor: '#10b981', stack: 'cost' },
+                    line('Rent (+2% / year)', result.months.map(item => toCurrency(item.rent)), '#d97706', { borderDash: [2, 4] }),
+                    line('Estimated equity', result.months.map(item => toCurrency(item.equity)), '#7c3aed', { yAxisID: 'equity' }),
                     line('Equity ownership', result.months.map(item => item.equityPercent), '#06b6d4', { yAxisID: 'equityPercent', borderDash: [6, 3] })
                 ]
             },
@@ -212,11 +214,11 @@ if (typeof document !== 'undefined') {
                 } } },
                 scales: {
                     x: { stacked: true, ticks: { maxTicksLimit: 10 }, grid: { display: false } },
-                    y: { stacked: true, beginAtZero: true, title: { display: true, text: 'DKK / month' } },
+                    y: { stacked: true, beginAtZero: true, title: { display: true, text: `${simulatorCurrency()} / month` } },
                     equity: {
                         position: 'right', grid: { drawOnChartArea: false },
                         ticks: { callback: value => `${new Intl.NumberFormat('en-GB', { maximumSignificantDigits: 3 }).format(value / 1e6)}M` },
-                        title: { display: true, text: 'Equity (DKK)' }
+                        title: { display: true, text: `Equity (${simulatorCurrency()})` }
                     },
                     equityPercent: {
                         position: 'right', grid: { drawOnChartArea: false },
